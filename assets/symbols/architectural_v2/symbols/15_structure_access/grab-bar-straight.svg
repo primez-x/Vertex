@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="975" height="160" viewBox="-30 -30 975 160" role="img" aria-labelledby="grab-bar-straight--title grab-bar-straight--desc" data-vertex-style="white-outline-2">
+<title id="grab-bar-straight--title">Grab Bar Straight</title>
+<desc id="grab-bar-straight--desc">Orthographic wall-mounted 36-inch straight grab bar with mounting flanges. Nominal footprint 915 by 100 millimetres. Transparent background.</desc>
+<!-- Original Vertex artwork, GPL-3.0-or-later. -->
+<g fill="#ffffff" stroke="#111111" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+<rect x="20" y="0" width="90" height="26" rx="4" fill="#333333" stroke-width="8"/>
+<rect x="805" y="0" width="90" height="26" rx="4" fill="#333333" stroke-width="8"/>
+<rect x="48" y="26" width="34" height="40" fill="#f2f2f2" stroke-width="8"/>
+<rect x="833" y="26" width="34" height="40" fill="#f2f2f2" stroke-width="8"/>
+<rect x="0" y="60" width="915" height="40" rx="20" fill="#ffffff" stroke-width="10"/>
+</g>
+</svg>

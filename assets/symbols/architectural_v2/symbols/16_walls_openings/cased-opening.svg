@@ -4,6 +4,6 @@
 <g id="cased-opening--artwork" fill="#ffffff" stroke="#111111" stroke-width="10" stroke-linejoin="round">
 <rect x="0" y="25" width="60" height="200"/><rect x="960" y="25" width="60" height="200"/>
 <rect x="0" y="0" width="60" height="25"/><rect x="0" y="225" width="60" height="25"/><rect x="960" y="0" width="60" height="25"/><rect x="960" y="225" width="60" height="25"/>
-<path d="M45 25 v200 M975 25 v200" fill="none" stroke="#888888" stroke-width="5"/>
+<path d="M45 25 v200 M975 25 v200" fill="none" stroke="#b8b8b8" stroke-width="5"/>
 </g>
 </svg>

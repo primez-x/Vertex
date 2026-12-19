@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2520" height="1020" viewBox="-60 -60 2520 1020" role="img" aria-labelledby="reception-desk--title reception-desk--desc" data-vertex-style="white-outline-2">
+<title id="reception-desk--title">Reception Desk</title>
+<desc id="reception-desk--desc">Orthographic commercial reception desk with raised visitor transaction ledge and dual workstations. Nominal footprint 2400 by 900 millimetres. Transparent background.</desc>
+<!-- Original Vertex artwork, GPL-3.0-or-later. -->
+<g fill="#ffffff" stroke="#111111" stroke-width="14" stroke-linejoin="round" stroke-linecap="round">
+<rect x="0" y="0" width="2400" height="900" rx="36" fill="#ffffff" stroke-width="14"/>
+<rect x="24" y="24" width="2352" height="310" rx="22" fill="#f2f2f2" stroke-width="12"/>
+<rect x="340" y="390" width="520" height="140" rx="14" fill="#f2f2f2" stroke-width="10"/>
+<rect x="1540" y="390" width="520" height="140" rx="14" fill="#f2f2f2" stroke-width="10"/>
+<rect x="440" y="575" width="320" height="115" rx="10" fill="#ffffff" stroke-width="10"/>
+<rect x="1640" y="575" width="320" height="115" rx="10" fill="#ffffff" stroke-width="10"/>
+<rect x="1080" y="405" width="240" height="330" rx="16" fill="#f2f2f2" stroke-width="10"/>
+</g>
+</svg>

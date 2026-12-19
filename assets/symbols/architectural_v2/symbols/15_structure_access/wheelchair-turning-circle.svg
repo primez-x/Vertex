@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1615" height="1615" viewBox="-45 -45 1615 1615" role="img" aria-labelledby="wheelchair-turning-circle--title wheelchair-turning-circle--desc" data-vertex-style="white-outline-2">
+<title id="wheelchair-turning-circle--title">Wheelchair Turning Circle</title>
+<desc id="wheelchair-turning-circle--desc">Orthographic 60-inch accessible wheelchair turning clearance circle with center axes. Nominal footprint 1525 by 1525 millimetres. Transparent background.</desc>
+<!-- Original Vertex artwork, GPL-3.0-or-later. -->
+<g fill="#ffffff" stroke="#111111" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+<circle cx="762.5" cy="762.5" r="762.5" fill="#ffffff" fill-opacity="0.35" stroke-dasharray="70 42" stroke-width="14"/>
+<path d="M120 762.5H1405M762.5 120V1405" fill="none" stroke-width="8" stroke-dasharray="36 28"/>
+<circle cx="762.5" cy="762.5" r="210" fill="#f2f2f2"/>
+<rect x="612" y="575" width="301" height="310" rx="22" fill="#ffffff"/>
+<rect x="572" y="610" width="40" height="250" rx="14" fill="#333333"/>
+<rect x="913" y="610" width="40" height="250" rx="14" fill="#333333"/>
+<rect x="635" y="900" width="90" height="110" rx="10" fill="#f2f2f2"/>
+<rect x="800" y="900" width="90" height="110" rx="10" fill="#f2f2f2"/>
+</g>
+</svg>

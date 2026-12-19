@@ -7,17 +7,17 @@
 </defs>
 <g id="window-awning--artwork" stroke-linejoin="round" stroke-linecap="round">
 <rect x="0" y="0" width="1000" height="150" rx="2" fill="url(#window-awning--rim)" stroke="#111111" stroke-width="8"/>
-<rect x="13" y="13" width="974" height="124" rx="1" fill="#ffffff" stroke="#222222" stroke-width="4"/>
+<rect x="13" y="13" width="974" height="124" rx="1" fill="#ffffff" stroke="#111111" stroke-width="4"/>
 <path d="M21,21 H979 M21,129 H979" fill="none" stroke="#b8b8b8" stroke-width="2.5"/>
 <rect x="29" y="28" width="942" height="94" rx="1" fill="url(#window-awning--rim)" stroke="#111111" stroke-width="6"/>
-<rect x="41" y="40" width="918" height="70" rx="1" fill="url(#window-awning--glass)" stroke="#222222" stroke-width="4"/>
+<rect x="41" y="40" width="918" height="70" rx="1" fill="url(#window-awning--glass)" stroke="#111111" stroke-width="4"/>
 <path d="M48,54 H952 M48,96 H952" fill="none" stroke="#b8b8b8" stroke-width="2.5"/>
-<path d="M34,31 H966" fill="none" stroke="#454545" stroke-width="3"/>
-<rect x="180" y="25" width="22" height="12" rx="2" fill="#f2f2f2" stroke="#222222" stroke-width="3"/>
-<rect x="489" y="25" width="22" height="12" rx="2" fill="#f2f2f2" stroke="#222222" stroke-width="3"/>
-<rect x="798" y="25" width="22" height="12" rx="2" fill="#f2f2f2" stroke="#222222" stroke-width="3"/>
-<path d="M120,124 V183 M880,124 V183" fill="none" stroke="#858585" stroke-width="2" stroke-dasharray="5 6"/>
-<path d="M123,178 L120,184 L117,178 M883,178 L880,184 L877,178" fill="none" stroke="#777777" stroke-width="2"/>
-<path d="M120,183 H880" fill="none" stroke="#858585" stroke-width="2" stroke-dasharray="8 7"/>
+<path d="M34,31 H966" fill="none" stroke="#111111" stroke-width="3"/>
+<rect x="180" y="25" width="22" height="12" rx="2" fill="#f2f2f2" stroke="#111111" stroke-width="3"/>
+<rect x="489" y="25" width="22" height="12" rx="2" fill="#f2f2f2" stroke="#111111" stroke-width="3"/>
+<rect x="798" y="25" width="22" height="12" rx="2" fill="#f2f2f2" stroke="#111111" stroke-width="3"/>
+<path d="M120,124 V183 M880,124 V183" fill="none" stroke="#b8b8b8" stroke-width="2" stroke-dasharray="5 6"/>
+<path d="M123,178 L120,184 L117,178 M883,178 L880,184 L877,178" fill="none" stroke="#b8b8b8" stroke-width="2"/>
+<path d="M120,183 H880" fill="none" stroke="#b8b8b8" stroke-width="2" stroke-dasharray="8 7"/>
 </g>
 </svg>

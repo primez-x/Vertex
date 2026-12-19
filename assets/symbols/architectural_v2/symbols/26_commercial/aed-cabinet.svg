@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="260" viewBox="-30 -30 460 260" role="img" aria-labelledby="aed-cabinet--title aed-cabinet--desc" data-vertex-style="white-outline-2">
+<title id="aed-cabinet--title">AED Defibrillator Cabinet</title>
+<desc id="aed-cabinet--desc">Orthographic wall-mounted automated external defibrillator cabinet symbol. Nominal footprint 400 by 200 millimetres. Transparent background.</desc>
+<!-- Original Vertex artwork, GPL-3.0-or-later. -->
+<g fill="#ffffff" stroke="#111111" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+<rect x="0" y="0" width="400" height="200" rx="18" fill="#ffffff" stroke-width="12"/>
+<rect x="24" y="24" width="352" height="152" rx="10" fill="#f2f2f2" stroke-width="10"/>
+<rect x="172" y="48" width="56" height="104" rx="6" fill="#333333" stroke-width="8"/>
+<rect x="148" y="72" width="104" height="56" rx="6" fill="#333333" stroke-width="8"/>
+<path d="M52 100H118M282 100H348" fill="none" stroke-width="12"/>
+</g>
+</svg>

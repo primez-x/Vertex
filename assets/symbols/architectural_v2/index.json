@@ -1,7 +1,7 @@
 {
   "library": "Vertex Architectural SVG Library",
   "version": "2.0",
-  "count": 366,
+  "count": 382,
   "symbols": [
     {
       "id": "basin-oval",
@@ -413,7 +413,7 @@
     },
     {
       "id": "radiator",
-      "name": "Radiator",
+      "name": "Radiator (Utility)",
       "category": "03_laundry_utility",
       "file": "symbols/03_laundry_utility/radiator.svg"
     },
@@ -1019,7 +1019,7 @@
     },
     {
       "id": "skylight",
-      "name": "Skylight",
+      "name": "Skylight (Window)",
       "category": "10_windows",
       "file": "symbols/10_windows/skylight.svg"
     },
@@ -1295,7 +1295,7 @@
     },
     {
       "id": "pergola",
-      "name": "Pergola",
+      "name": "Pergola (Patio)",
       "category": "13_outdoor",
       "file": "symbols/13_outdoor/pergola.svg"
     },
@@ -1348,16 +1348,22 @@
       "file": "symbols/14_vehicles/van.svg"
     },
     {
+      "category": "15_structure_access",
+      "id": "access-ramp",
+      "name": "Access Ramp",
+      "file": "symbols/15_structure_access/access-ramp.svg"
+    },
+    {
+      "category": "15_structure_access",
+      "id": "accessible-parking-stall",
+      "name": "Accessible Parking Stall",
+      "file": "symbols/15_structure_access/accessible-parking-stall.svg"
+    },
+    {
       "id": "bollard",
       "name": "Bollard",
       "category": "15_structure_access",
       "file": "symbols/15_structure_access/bollard.svg"
-    },
-    {
-      "id": "cased-opening",
-      "name": "Cased Opening",
-      "category": "16_walls_openings",
-      "file": "symbols/16_walls_openings/cased-opening.svg"
     },
     {
       "id": "column-round",
@@ -1376,6 +1382,24 @@
       "name": "Column Steel I",
       "category": "15_structure_access",
       "file": "symbols/15_structure_access/column-steel-i.svg"
+    },
+    {
+      "category": "15_structure_access",
+      "id": "grab-bar-l-shaped",
+      "name": "Grab Bar L-Shaped",
+      "file": "symbols/15_structure_access/grab-bar-l-shaped.svg"
+    },
+    {
+      "category": "15_structure_access",
+      "id": "grab-bar-straight",
+      "name": "Grab Bar Straight",
+      "file": "symbols/15_structure_access/grab-bar-straight.svg"
+    },
+    {
+      "category": "15_structure_access",
+      "id": "passenger-elevator",
+      "name": "Passenger Elevator",
+      "file": "symbols/15_structure_access/passenger-elevator.svg"
     },
     {
       "id": "railing-section",
@@ -1414,20 +1438,32 @@
       "file": "symbols/15_structure_access/wheelchair.svg"
     },
     {
+      "category": "15_structure_access",
+      "id": "wheelchair-turning-circle",
+      "name": "Wheelchair Turning Circle",
+      "file": "symbols/15_structure_access/wheelchair-turning-circle.svg"
+    },
+    {
       "id": "arched-opening",
       "name": "Arched Opening",
       "category": "16_walls_openings",
       "file": "symbols/16_walls_openings/arched-opening.svg"
     },
     {
+      "id": "cased-opening",
+      "name": "Cased Opening",
+      "category": "16_walls_openings",
+      "file": "symbols/16_walls_openings/cased-opening.svg"
+    },
+    {
       "id": "column-round",
-      "name": "Column Round",
+      "name": "Column Round (Wall)",
       "category": "16_walls_openings",
       "file": "symbols/16_walls_openings/column-round.svg"
     },
     {
       "id": "column-square",
-      "name": "Column Square",
+      "name": "Column Square (Wall)",
       "category": "16_walls_openings",
       "file": "symbols/16_walls_openings/column-square.svg"
     },
@@ -2128,6 +2164,18 @@
       "file": "symbols/25_drafting_symbols/structural-issue.svg"
     },
     {
+      "category": "26_commercial",
+      "id": "aed-cabinet",
+      "name": "AED Defibrillator Cabinet",
+      "file": "symbols/26_commercial/aed-cabinet.svg"
+    },
+    {
+      "category": "26_commercial",
+      "id": "breakroom-vending",
+      "name": "Vending Machine",
+      "file": "symbols/26_commercial/breakroom-vending.svg"
+    },
+    {
       "id": "cash-wrap",
       "name": "Cash Wrap",
       "category": "26_commercial",
@@ -2152,6 +2200,12 @@
       "file": "symbols/26_commercial/commercial-range.svg"
     },
     {
+      "category": "26_commercial",
+      "id": "conference-table-8",
+      "name": "Conference Table (8-Seat)",
+      "file": "symbols/26_commercial/conference-table-8.svg"
+    },
+    {
       "id": "deep-fryer",
       "name": "Deep Fryer",
       "category": "26_commercial",
@@ -2162,6 +2216,24 @@
       "name": "Dental Chair",
       "category": "26_commercial",
       "file": "symbols/26_commercial/dental-chair.svg"
+    },
+    {
+      "category": "26_commercial",
+      "id": "exit-sign",
+      "name": "Exit Sign",
+      "file": "symbols/26_commercial/exit-sign.svg"
+    },
+    {
+      "category": "26_commercial",
+      "id": "fire-alarm-pull",
+      "name": "Fire Alarm Pull Station",
+      "file": "symbols/26_commercial/fire-alarm-pull.svg"
+    },
+    {
+      "category": "26_commercial",
+      "id": "fire-extinguisher",
+      "name": "Fire Extinguisher",
+      "file": "symbols/26_commercial/fire-extinguisher.svg"
     },
     {
       "id": "hospital-bed",
@@ -2176,10 +2248,34 @@
       "file": "symbols/26_commercial/kiosk.svg"
     },
     {
+      "category": "26_commercial",
+      "id": "office-cubicle",
+      "name": "Office Cubicle Workstation",
+      "file": "symbols/26_commercial/office-cubicle.svg"
+    },
+    {
       "id": "pizza-oven",
       "name": "Pizza Oven",
       "category": "26_commercial",
       "file": "symbols/26_commercial/pizza-oven.svg"
+    },
+    {
+      "category": "26_commercial",
+      "id": "reception-desk",
+      "name": "Reception Desk",
+      "file": "symbols/26_commercial/reception-desk.svg"
+    },
+    {
+      "category": "26_commercial",
+      "id": "retail-gondola",
+      "name": "Retail Shelving Gondola",
+      "file": "symbols/26_commercial/retail-gondola.svg"
+    },
+    {
+      "category": "26_commercial",
+      "id": "sprinkler-head",
+      "name": "Fire Sprinkler Head",
+      "file": "symbols/26_commercial/sprinkler-head.svg"
     },
     {
       "id": "steam-table",

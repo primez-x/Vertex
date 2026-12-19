@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1720" viewBox="-60 -60 1920 1720" role="img" aria-labelledby="passenger-elevator--title passenger-elevator--desc" data-vertex-style="white-outline-2">
+<title id="passenger-elevator--title">Passenger Elevator</title>
+<desc id="passenger-elevator--desc">Orthographic passenger elevator hoistway and cab plan with center-opening doors. Nominal footprint 1800 by 1600 millimetres. Transparent background.</desc>
+<!-- Original Vertex artwork, GPL-3.0-or-later. -->
+<g fill="#ffffff" stroke="#111111" stroke-width="14" stroke-linejoin="round" stroke-linecap="round">
+<rect x="0" y="0" width="1800" height="1600" fill="#f2f2f2" stroke-width="18"/>
+<rect x="140" y="140" width="1520" height="1300" fill="#ffffff" stroke-width="16"/>
+<path d="M140 140L1660 1440M1660 140L140 1440" fill="none" stroke-width="12"/>
+<rect x="440" y="1440" width="460" height="110" fill="#ffffff" stroke-width="14"/>
+<rect x="900" y="1440" width="460" height="110" fill="#ffffff" stroke-width="14"/>
+<path d="M840 1500H520M960 1500H1280" fill="none" stroke-width="12"/>
+<rect x="260" y="55" width="1280" height="55" rx="8" fill="#333333" stroke-width="10"/>
+</g>
+</svg>

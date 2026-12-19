@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3830" height="5680" viewBox="-90 -90 3830 5680" role="img" aria-labelledby="accessible-parking-stall--title accessible-parking-stall--desc" data-vertex-style="white-outline-2">
+<title id="accessible-parking-stall--title">Accessible Parking Stall</title>
+<desc id="accessible-parking-stall--desc">Orthographic accessible parking stall with striped transfer aisle and wheel stop. Nominal footprint 3650 by 5500 millimetres. Transparent background.</desc>
+<!-- Original Vertex artwork, GPL-3.0-or-later. -->
+<g fill="#ffffff" stroke="#111111" stroke-width="22" stroke-linejoin="round" stroke-linecap="round">
+<rect x="0" y="0" width="3650" height="5500" fill="#ffffff" stroke-width="22"/>
+<rect x="2440" y="0" width="1210" height="5500" fill="#f2f2f2" stroke-width="22"/>
+<path d="M2440 420L3650 1120M2440 1120L3650 1820M2440 1820L3650 2520M2440 2520L3650 3220M2440 3220L3650 3920M2440 3920L3650 4620M2440 4620L3650 5320" fill="none" stroke-width="18"/>
+<rect x="360" y="420" width="1720" height="210" rx="35" fill="#f2f2f2" stroke-width="20"/>
+<circle cx="1220" cy="2850" r="620" fill="#f2f2f2" stroke-width="24"/>
+<circle cx="1140" cy="2490" r="85" fill="#333333" stroke-width="18"/>
+<path d="M1140 2600V2940H1455L1565 3190" fill="none" stroke-width="46"/>
+<path d="M1140 2740H1395" fill="none" stroke-width="34"/>
+<path d="M1015 2800A255 255 0 1 0 1375 3130" fill="none" stroke-width="42"/>
+</g>
+</svg>

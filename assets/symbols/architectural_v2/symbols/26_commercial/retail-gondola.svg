@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2520" height="1220" viewBox="-60 -60 2520 1220" role="img" aria-labelledby="retail-gondola--title retail-gondola--desc" data-vertex-style="white-outline-2">
+<title id="retail-gondola--title">Retail Shelving Gondola</title>
+<desc id="retail-gondola--desc">Orthographic double-sided retail shelving gondola with center spine, bay dividers, and endcaps. Nominal footprint 2400 by 1100 millimetres. Transparent background.</desc>
+<!-- Original Vertex artwork, GPL-3.0-or-later. -->
+<g fill="#ffffff" stroke="#111111" stroke-width="14" stroke-linejoin="round" stroke-linecap="round">
+<rect x="0" y="0" width="2400" height="1100" rx="18" fill="#ffffff" stroke-width="14"/>
+<rect x="0" y="515" width="2400" height="70" fill="#333333" stroke-width="10"/>
+<rect x="0" y="0" width="320" height="1100" fill="#f2f2f2" stroke-width="14"/>
+<rect x="2080" y="0" width="320" height="1100" fill="#f2f2f2" stroke-width="14"/>
+<path d="M906 0V1100M1494 0V1100" fill="none" stroke-width="12"/>
+<path d="M320 260H2080M320 840H2080" fill="none" stroke-width="8" stroke-dasharray="40 28"/>
+</g>
+</svg>

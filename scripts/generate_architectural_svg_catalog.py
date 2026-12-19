@@ -41,7 +41,7 @@ def generate(directory):
         if len(box) != 4 or not all(math.isfinite(v) for v in box) or min(box[2:]) <= 0:
             raise ValueError("Invalid viewBox")
         desc = svg.find("{http://www.w3.org/2000/svg}desc")
-        nominal = re.search(r"Nominal footprint (\d+) by (\d+) millimetres",
+        nominal = re.search(r"Nominal (?:design )?footprint (\d+) by (\d+) millimetres",
                             desc.text or "" if desc is not None else "")
         if nominal:
             w, d = map(float, nominal.groups())

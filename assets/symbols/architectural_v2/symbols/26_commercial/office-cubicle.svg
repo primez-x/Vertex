@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1920" viewBox="-60 -60 1920 1920" role="img" aria-labelledby="office-cubicle--title office-cubicle--desc" data-vertex-style="white-outline-2">
+<title id="office-cubicle--title">Office Cubicle Workstation</title>
+<desc id="office-cubicle--desc">Orthographic modular office cubicle workstation with acoustic partitions, L-desk, monitor, and task chair. Nominal footprint 1800 by 1800 millimetres. Transparent background.</desc>
+<!-- Original Vertex artwork, GPL-3.0-or-later. -->
+<g fill="#ffffff" stroke="#111111" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+<path d="M0 0H1800V1800H1710V90H90V1800H0Z" fill="#333333" stroke-width="12"/>
+<path d="M90 90H1710V720H720V1650H90Z" fill="#ffffff" stroke-width="14"/>
+<rect x="140" y="140" width="1520" height="240" rx="12" fill="#f2f2f2" stroke-width="10"/>
+<rect x="860" y="210" width="480" height="90" rx="10" fill="#ffffff" stroke-width="10"/>
+<rect x="920" y="420" width="360" height="125" rx="10" fill="#f2f2f2" stroke-width="10"/>
+<rect x="140" y="1210" width="520" height="390" rx="12" fill="#f2f2f2" stroke-width="10"/>
+<circle cx="1160" cy="1120" r="260" fill="#f2f2f2" stroke-width="12"/>
+<rect x="950" y="1240" width="420" height="120" rx="40" fill="#ffffff" stroke-width="12"/>
+</g>
+</svg>
