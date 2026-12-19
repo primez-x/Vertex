@@ -9980,132 +9980,21 @@ nlohmann::json command_to_json(const Command& command) {
     }, command);
 }
 
-Command command_from_json(const nlohmann::json& value,
+namespace {
+#if defined(_MSC_VER)
+#define SKETCH_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define SKETCH_NOINLINE __attribute__((noinline))
+#else
+#define SKETCH_NOINLINE
+#endif
+
+SKETCH_NOINLINE std::optional<Command> decode_constraint_envelope_high(
+    const nlohmann::json& value,
     const std::function<const Asset*(std::string_view)>& asset_resolver) {
-    try {
-        if (!value.is_object() || !value.contains("version") || !value.contains("kind") ||
-            !value.at("version").is_number_integer() ||
-            (value.at("version")<1 || value.at("version")>66) ||
-            !value.at("kind").is_string()) {
-            document_error(DocumentErrorCode::invalid_entity, "serialized command envelope is invalid");
-        }
-        const auto kind = value.at("kind").get<std::string>();
-        if (value.at("version") != 1 && kind != "apply_boundary_constraint_changes" &&
-            !(kind == "transform_boundaries" && (value.at("version") == 2 || value.at("version") == 3)))
-            document_error(DocumentErrorCode::invalid_entity,"Unsupported command envelope version");
-        if (kind=="import_phase_entities") {
-            command_exact_fields(value,{"version","kind","expected_revision","message","registry_ids","entity_changes","asset_changes","reviewed_existing_hierarchy_ids"},
-                DocumentErrorCode::invalid_entity,"serialized phase import");
-            if (!value.at("registry_ids").is_array() || !value.at("reviewed_existing_hierarchy_ids").is_array())
-                document_error(DocumentErrorCode::invalid_entity,"Phase import registry and reviewed hierarchy inventories must be arrays");
-            auto ordinary=value;ordinary["kind"]="apply_entity_changes";ordinary.erase("registry_ids");
-            ordinary.erase("reviewed_existing_hierarchy_ids");
-            ordinary["asset_changes"]=nlohmann::json::array();
-            const auto decoded=std::get<ApplyEntityChanges>(command_from_json(ordinary));
-            ImportPhaseEntities result{decoded.expected_revision,decoded.entity_changes,
-                command_asset_references_from_json(value.at("asset_changes"),asset_resolver),decoded.message,{},{}};
-            for (const auto& id:value.at("registry_ids"))
-                result.registry_ids.push_back(command_string(id,"Phase import registry",kMaximumIdBytes));
-            for (const auto& id:value.at("reviewed_existing_hierarchy_ids"))
-                result.reviewed_existing_hierarchy_ids.push_back(command_string(id,"Phase import reviewed hierarchy",kMaximumIdBytes));
-            (void)command_to_json(result);
-            return result;
-        }
-        if (kind == "transform_boundaries") {
-            const bool per_owner = value.at("version") == 3;
-            const bool qualified_group = per_owner || value.at("version") == 2;
-            if (per_owner) {
-                command_exact_fields(value, {"version", "kind", "expected_revision", "message", "entity_changes", "transformations",
-                    "wall_dimension_completion", "measured_stroke_transform_completion", "per_owner_transform_completion", "source_transformations"},
-                    DocumentErrorCode::invalid_entity, "serialized per-owner rigid transform group");
-                if (!value.at("per_owner_transform_completion").is_boolean() ||
-                    !value.at("per_owner_transform_completion").get<bool>() ||
-                    !value.at("wall_dimension_completion").is_boolean() ||
-                    !value.at("measured_stroke_transform_completion").is_boolean() ||
-                    !value.at("source_transformations").is_array())
-                    throw std::invalid_argument("Per-owner rigid transform requires its explicit typed envelope");
-            } else if (qualified_group) {
-                command_exact_fields(value, {"version", "kind", "expected_revision", "message", "entity_changes", "transformations", "wall_dimension_completion", "measured_stroke_transform_completion"},
-                                     DocumentErrorCode::invalid_entity, "serialized transform group with wall callouts");
-                if (!value.at("wall_dimension_completion").is_boolean() ||
-                    !value.at("measured_stroke_transform_completion").is_boolean() ||
-                    (!value.at("wall_dimension_completion").get<bool>() &&
-                     !value.at("measured_stroke_transform_completion").get<bool>()))
-                    throw std::invalid_argument("Transform group geometry completion must be explicit");
-            } else command_exact_fields(value, {"version", "kind", "expected_revision", "message", "entity_changes", "transformations"},
-                                 DocumentErrorCode::invalid_entity, "serialized transform group");
-            if (value.dump().size() > 1024 * 1024)
-                throw std::invalid_argument("Boundary transform group exceeds the persisted proof budget");
-            if (!value.at("transformations").is_array() || (!per_owner && value.at("transformations").empty()))
-                document_error(DocumentErrorCode::invalid_entity, "Transformations must be a nonempty array");
-            auto ordinary = value;
-            ordinary["version"] = 1;
-            ordinary["kind"] = "apply_entity_changes";
-            ordinary.erase("transformations");
-            ordinary.erase("wall_dimension_completion");
-            ordinary.erase("measured_stroke_transform_completion");
-            ordinary.erase("per_owner_transform_completion");
-            ordinary.erase("source_transformations");
-            ordinary["asset_changes"] = nlohmann::json::array();
-            const auto changes = std::get<ApplyEntityChanges>(command_from_json(ordinary));
-            TransformBoundaries result{changes.expected_revision, {}, changes.entity_changes, changes.message};
-            result.wall_dimension_completion = qualified_group && value.at("wall_dimension_completion").get<bool>();
-            result.measured_stroke_transform_completion = qualified_group && value.at("measured_stroke_transform_completion").get<bool>();
-            result.per_owner_transform_completion = per_owner;
-            std::set<std::string> owners;
-            for (const auto& transformation : value.at("transformations")) {
-                const auto single = std::get<TransformBoundary>(command_from_json(nlohmann::json{
-                    {"version", 1}, {"kind", "transform_boundary"},
-                    {"expected_revision", result.expected_revision}, {"transformation", transformation}}));
-                if (!owners.insert(single.transformation.boundary_id).second)
-                    document_error(DocumentErrorCode::duplicate_change, "Boundary is transformed more than once");
-                if (!per_owner && !result.transformations.empty() &&
-                    !(result.transformations.front().transform == single.transformation.transform))
-                    document_error(DocumentErrorCode::invalid_entity, "Boundary transform group requires one shared transform");
-                result.transformations.push_back(single.transformation);
-            }
-            if (per_owner) {
-                for (const auto& intent : value.at("source_transformations")) {
-                    command_exact_fields(intent, {"owner_id", "transform"}, DocumentErrorCode::invalid_entity,
-                        "serialized rigid source owner transform");
-                    if (!intent.at("owner_id").is_string())
-                        throw std::invalid_argument("Rigid source owner identity must be a string");
-                    RigidOwnerTransformation decoded{intent.at("owner_id").get<std::string>(),
-                        command_transform_from_json(intent.at("transform"))};
-                    validate_rigid_owner_transform(decoded);
-                    result.source_transformations.push_back(std::move(decoded));
-                }
-                // Reuse encoding's exact source-witness coverage and duplicate
-                // checks. The explicit marker survives empty malformed intent
-                // groups so they cannot downgrade into a historical dialect.
-                (void)command_to_json(Command{result});
-            }
-            return result;
-        }
-        if (kind == "translate_boundaries") {
-            command_exact_fields(value, {"version", "kind", "expected_revision", "message",
-                                         "entity_changes", "translations"},
-                                 DocumentErrorCode::invalid_entity, "serialized translation group");
-            if (!value.at("translations").is_array() || value.at("translations").empty())
-                document_error(DocumentErrorCode::invalid_entity, "Translations must be a nonempty array");
-            auto ordinary = value;
-            ordinary["kind"] = "apply_entity_changes";
-            ordinary.erase("translations");
-            ordinary["asset_changes"] = nlohmann::json::array();
-            const auto changes = std::get<ApplyEntityChanges>(command_from_json(ordinary));
-            TranslateBoundaries result{changes.expected_revision, {}, changes.entity_changes, changes.message};
-            std::unordered_set<std::string> owners;
-            for (const auto& translation : value.at("translations")) {
-                const auto single = std::get<TranslateBoundary>(command_from_json(nlohmann::json{
-                    {"version", 1}, {"kind", "translate_boundary"},
-                    {"expected_revision", result.expected_revision}, {"translation", translation}}));
-                if (!owners.insert(single.translation.boundary_id).second)
-                    document_error(DocumentErrorCode::duplicate_change, "Boundary is translated more than once");
-                result.translations.push_back(single.translation);
-            }
-            return result;
-        }
-        if (kind == "apply_boundary_constraint_changes") {
+    (void)asset_resolver;
+    const std::string kind = "apply_boundary_constraint_changes";
+    (void)kind;
             if (value.at("version")==67) {
                 command_exact_fields(value,{"version","kind","expected_revision","message",
                     "qualified_embedded_assembly_copy_completion","qualified_embedded_assembly_copy_intent"},
@@ -10295,6 +10184,15 @@ Command command_from_json(const nlohmann::json& value,
                     throw std::invalid_argument("Independent drawing removal proof is not canonical");
                 return result;
             }
+    return std::nullopt;
+}
+
+SKETCH_NOINLINE std::optional<Command> decode_constraint_envelope_mid(
+    const nlohmann::json& value,
+    const std::function<const Asset*(std::string_view)>& asset_resolver) {
+    (void)asset_resolver;
+    const std::string kind = "apply_boundary_constraint_changes";
+    (void)kind;
             if (value.at("version")==34) {
                 command_exact_fields(value,{"version","kind","expected_revision","message",
                     "phase_constraint_authoring_completion","phase_constraint_authoring_intent"},
@@ -10511,6 +10409,15 @@ Command command_from_json(const nlohmann::json& value,
                     throw std::invalid_argument("Joint similarity requires its canonical closed source envelope");
                 return result;
             }
+    return std::nullopt;
+}
+
+SKETCH_NOINLINE Command decode_constraint_envelope_low(
+    const nlohmann::json& value,
+    const std::function<const Asset*(std::string_view)>& asset_resolver) {
+    (void)asset_resolver;
+    const std::string kind = "apply_boundary_constraint_changes";
+    (void)kind;
             if (value.at("version") == 17) {
                 std::optional<JointTranslationIntent> joint_intent;
                 if (value.contains("joint_translation") && !value.at("joint_translation").is_null())
@@ -10857,6 +10764,138 @@ Command command_from_json(const nlohmann::json& value,
                 document_error(DocumentErrorCode::invalid_entity, error.what());
             }
             return result;
+}
+}  // namespace
+
+Command command_from_json(const nlohmann::json& value,
+    const std::function<const Asset*(std::string_view)>& asset_resolver) {
+    try {
+        if (!value.is_object() || !value.contains("version") || !value.contains("kind") ||
+            !value.at("version").is_number_integer() ||
+            (value.at("version")<1 || value.at("version")>67) ||
+            !value.at("kind").is_string()) {
+            document_error(DocumentErrorCode::invalid_entity, "serialized command envelope is invalid");
+        }
+        const auto kind = value.at("kind").get<std::string>();
+        if (value.at("version") != 1 && kind != "apply_boundary_constraint_changes" &&
+            !(kind == "transform_boundaries" && (value.at("version") == 2 || value.at("version") == 3)))
+            document_error(DocumentErrorCode::invalid_entity,"Unsupported command envelope version");
+        if (kind=="import_phase_entities") {
+            command_exact_fields(value,{"version","kind","expected_revision","message","registry_ids","entity_changes","asset_changes","reviewed_existing_hierarchy_ids"},
+                DocumentErrorCode::invalid_entity,"serialized phase import");
+            if (!value.at("registry_ids").is_array() || !value.at("reviewed_existing_hierarchy_ids").is_array())
+                document_error(DocumentErrorCode::invalid_entity,"Phase import registry and reviewed hierarchy inventories must be arrays");
+            auto ordinary=value;ordinary["kind"]="apply_entity_changes";ordinary.erase("registry_ids");
+            ordinary.erase("reviewed_existing_hierarchy_ids");
+            ordinary["asset_changes"]=nlohmann::json::array();
+            const auto decoded=std::get<ApplyEntityChanges>(command_from_json(ordinary));
+            ImportPhaseEntities result{decoded.expected_revision,decoded.entity_changes,
+                command_asset_references_from_json(value.at("asset_changes"),asset_resolver),decoded.message,{},{}};
+            for (const auto& id:value.at("registry_ids"))
+                result.registry_ids.push_back(command_string(id,"Phase import registry",kMaximumIdBytes));
+            for (const auto& id:value.at("reviewed_existing_hierarchy_ids"))
+                result.reviewed_existing_hierarchy_ids.push_back(command_string(id,"Phase import reviewed hierarchy",kMaximumIdBytes));
+            (void)command_to_json(result);
+            return result;
+        }
+        if (kind == "transform_boundaries") {
+            const bool per_owner = value.at("version") == 3;
+            const bool qualified_group = per_owner || value.at("version") == 2;
+            if (per_owner) {
+                command_exact_fields(value, {"version", "kind", "expected_revision", "message", "entity_changes", "transformations",
+                    "wall_dimension_completion", "measured_stroke_transform_completion", "per_owner_transform_completion", "source_transformations"},
+                    DocumentErrorCode::invalid_entity, "serialized per-owner rigid transform group");
+                if (!value.at("per_owner_transform_completion").is_boolean() ||
+                    !value.at("per_owner_transform_completion").get<bool>() ||
+                    !value.at("wall_dimension_completion").is_boolean() ||
+                    !value.at("measured_stroke_transform_completion").is_boolean() ||
+                    !value.at("source_transformations").is_array())
+                    throw std::invalid_argument("Per-owner rigid transform requires its explicit typed envelope");
+            } else if (qualified_group) {
+                command_exact_fields(value, {"version", "kind", "expected_revision", "message", "entity_changes", "transformations", "wall_dimension_completion", "measured_stroke_transform_completion"},
+                                     DocumentErrorCode::invalid_entity, "serialized transform group with wall callouts");
+                if (!value.at("wall_dimension_completion").is_boolean() ||
+                    !value.at("measured_stroke_transform_completion").is_boolean() ||
+                    (!value.at("wall_dimension_completion").get<bool>() &&
+                     !value.at("measured_stroke_transform_completion").get<bool>()))
+                    throw std::invalid_argument("Transform group geometry completion must be explicit");
+            } else command_exact_fields(value, {"version", "kind", "expected_revision", "message", "entity_changes", "transformations"},
+                                 DocumentErrorCode::invalid_entity, "serialized transform group");
+            if (value.dump().size() > 1024 * 1024)
+                throw std::invalid_argument("Boundary transform group exceeds the persisted proof budget");
+            if (!value.at("transformations").is_array() || (!per_owner && value.at("transformations").empty()))
+                document_error(DocumentErrorCode::invalid_entity, "Transformations must be a nonempty array");
+            auto ordinary = value;
+            ordinary["version"] = 1;
+            ordinary["kind"] = "apply_entity_changes";
+            ordinary.erase("transformations");
+            ordinary.erase("wall_dimension_completion");
+            ordinary.erase("measured_stroke_transform_completion");
+            ordinary.erase("per_owner_transform_completion");
+            ordinary.erase("source_transformations");
+            ordinary["asset_changes"] = nlohmann::json::array();
+            const auto changes = std::get<ApplyEntityChanges>(command_from_json(ordinary));
+            TransformBoundaries result{changes.expected_revision, {}, changes.entity_changes, changes.message};
+            result.wall_dimension_completion = qualified_group && value.at("wall_dimension_completion").get<bool>();
+            result.measured_stroke_transform_completion = qualified_group && value.at("measured_stroke_transform_completion").get<bool>();
+            result.per_owner_transform_completion = per_owner;
+            std::set<std::string> owners;
+            for (const auto& transformation : value.at("transformations")) {
+                const auto single = std::get<TransformBoundary>(command_from_json(nlohmann::json{
+                    {"version", 1}, {"kind", "transform_boundary"},
+                    {"expected_revision", result.expected_revision}, {"transformation", transformation}}));
+                if (!owners.insert(single.transformation.boundary_id).second)
+                    document_error(DocumentErrorCode::duplicate_change, "Boundary is transformed more than once");
+                if (!per_owner && !result.transformations.empty() &&
+                    !(result.transformations.front().transform == single.transformation.transform))
+                    document_error(DocumentErrorCode::invalid_entity, "Boundary transform group requires one shared transform");
+                result.transformations.push_back(single.transformation);
+            }
+            if (per_owner) {
+                for (const auto& intent : value.at("source_transformations")) {
+                    command_exact_fields(intent, {"owner_id", "transform"}, DocumentErrorCode::invalid_entity,
+                        "serialized rigid source owner transform");
+                    if (!intent.at("owner_id").is_string())
+                        throw std::invalid_argument("Rigid source owner identity must be a string");
+                    RigidOwnerTransformation decoded{intent.at("owner_id").get<std::string>(),
+                        command_transform_from_json(intent.at("transform"))};
+                    validate_rigid_owner_transform(decoded);
+                    result.source_transformations.push_back(std::move(decoded));
+                }
+                // Reuse encoding's exact source-witness coverage and duplicate
+                // checks. The explicit marker survives empty malformed intent
+                // groups so they cannot downgrade into a historical dialect.
+                (void)command_to_json(Command{result});
+            }
+            return result;
+        }
+        if (kind == "translate_boundaries") {
+            command_exact_fields(value, {"version", "kind", "expected_revision", "message",
+                                         "entity_changes", "translations"},
+                                 DocumentErrorCode::invalid_entity, "serialized translation group");
+            if (!value.at("translations").is_array() || value.at("translations").empty())
+                document_error(DocumentErrorCode::invalid_entity, "Translations must be a nonempty array");
+            auto ordinary = value;
+            ordinary["kind"] = "apply_entity_changes";
+            ordinary.erase("translations");
+            ordinary["asset_changes"] = nlohmann::json::array();
+            const auto changes = std::get<ApplyEntityChanges>(command_from_json(ordinary));
+            TranslateBoundaries result{changes.expected_revision, {}, changes.entity_changes, changes.message};
+            std::unordered_set<std::string> owners;
+            for (const auto& translation : value.at("translations")) {
+                const auto single = std::get<TranslateBoundary>(command_from_json(nlohmann::json{
+                    {"version", 1}, {"kind", "translate_boundary"},
+                    {"expected_revision", result.expected_revision}, {"translation", translation}}));
+                if (!owners.insert(single.translation.boundary_id).second)
+                    document_error(DocumentErrorCode::duplicate_change, "Boundary is translated more than once");
+                result.translations.push_back(single.translation);
+            }
+            return result;
+        }
+        if (kind == "apply_boundary_constraint_changes") {
+            if (auto decoded = decode_constraint_envelope_high(value, asset_resolver)) return std::move(*decoded);
+            if (auto decoded = decode_constraint_envelope_mid(value, asset_resolver)) return std::move(*decoded);
+            return decode_constraint_envelope_low(value, asset_resolver);
         }
         if (kind == "apply_entity_changes") {
             command_exact_fields(value, {"version", "kind", "expected_revision", "message",
@@ -11952,6 +11991,32 @@ Document Document::restore(DocumentSnapshot snapshot) {
     StairIdentityHistory stair_identity_history;
     DxfReceiptValidationCache receipt_cache;
     const auto active_policies=active_constraint_history_policies(snapshot.history());
+    std::shared_ptr<std::vector<RevisionRecord>> admitted_prefix;
+    const auto make_restore_prefix = [&](std::size_t prefix_len, const RevisionRecord& prev,
+                                         std::optional<Revision> saved_rev, const char* saved_error,
+                                         bool check_policy, const char* policy_error) -> DocumentSnapshot {
+        if (!admitted_prefix) {
+            admitted_prefix = std::make_shared<std::vector<RevisionRecord>>();
+            admitted_prefix->reserve(snapshot.history().size());
+        }
+        while (admitted_prefix->size() < prefix_len) {
+            admitted_prefix->push_back(snapshot.history()[admitted_prefix->size()]);
+        }
+        auto prefix = snapshot;
+        prefix.history_ = admitted_prefix;
+        prefix.revision_ = prev.revision;
+        prefix.saved_revision_ = saved_rev;
+        if (prefix.saved_revision_ && *prefix.saved_revision_ > prefix.revision_) {
+            throw std::invalid_argument(saved_error);
+        }
+        prefix.named_revisions_ = expected_names;
+        prefix.editable_ = true;
+        prefix.read_only_reason_.clear();
+        if (check_policy && prefix.uses_active_phase_constraints() != active_policies.at(prefix_len - 1)) {
+            throw std::invalid_argument(policy_error);
+        }
+        return prefix;
+    };
     for (std::size_t index = 0; index < snapshot.history().size(); ++index) {
         const auto& record = snapshot.history()[index];
         // Capture prior lifetime ledgers before processing this record. The
@@ -12225,16 +12290,9 @@ Document Document::restore(DocumentSnapshot snapshot) {
                     validate_retained_phase_constraint_authoring_source(snapshot,previous,proof,index);
                     if (!has_mixed_clipboard_placement(proof))
                         for (const auto& intent:mixed_clipboard_placement_proofs(proof)) {
-                            auto prefix=snapshot;
-                            prefix.history_=std::make_shared<const std::vector<RevisionRecord>>(
-                                snapshot.history().begin(),snapshot.history().begin()+index);
-                            prefix.revision_=previous.revision;
-                            prefix.saved_revision_=mixed_clipboard_placement_source_saved_revision(intent);
-                            if (prefix.saved_revision_ && *prefix.saved_revision_>prefix.revision_)
-                                throw std::invalid_argument("Clipboard room geometry save revision is outside its source prefix");
-                            prefix.named_revisions_=expected_names;
-                            prefix.editable_=true;
-                            prefix.read_only_reason_.clear();
+                            auto prefix = make_restore_prefix(
+                                index, previous, mixed_clipboard_placement_source_saved_revision(intent),
+                                "Clipboard room geometry save revision is outside its source prefix", false, nullptr);
                             validate_mixed_clipboard_placement_source(prefix,intent);
                         }
 #endif
@@ -12274,20 +12332,13 @@ Document Document::restore(DocumentSnapshot snapshot) {
                     if (has_qualified_embedded_assembly_copy(proof)) {
                         (void)command_to_json(Command{proof});
 #ifdef VERTEX_HAS_CONSTRAINT_AUTHORING
-                        auto prefix=snapshot;
-                        prefix.history_=std::make_shared<const std::vector<RevisionRecord>>(
-                            snapshot.history().begin(),snapshot.history().begin()+index);
-                        prefix.revision_=previous.revision;
                         const auto& saved=proof.qualified_embedded_assembly_copy_intent.at("source_saved_revision");
-                        prefix.saved_revision_=saved.is_null() ? std::nullopt :
+                        const auto saved_rev = saved.is_null() ? std::nullopt :
                             std::optional<Revision>{command_revision(saved,"Qualified embedded copy source save revision")};
-                        if (prefix.saved_revision_ && *prefix.saved_revision_>prefix.revision_)
-                            throw std::invalid_argument("Qualified embedded copy save revision is outside its source prefix");
-                        prefix.named_revisions_=expected_names;
-                        prefix.editable_=true;
-                        prefix.read_only_reason_.clear();
-                        if (prefix.uses_active_phase_constraints()!=active_policies.at(index-1))
-                            throw std::invalid_argument("Qualified embedded copy source policy differs from admitted ancestry");
+                        auto prefix = make_restore_prefix(
+                            index, previous, saved_rev,
+                            "Qualified embedded copy save revision is outside its source prefix", true,
+                            "Qualified embedded copy source policy differs from admitted ancestry");
                         seal_snapshot_admission(prefix,*prior_boundary_history,*prior_stair_history,prior_unsupported_history);
                         const auto prepared=replay_qualified_embedded_assembly_copy_preparation(
                             prefix,proof.qualified_embedded_assembly_copy_intent);
@@ -12298,20 +12349,13 @@ Document Document::restore(DocumentSnapshot snapshot) {
                     } else if (has_phase_assembly_catalog_edit(proof)) {
                         (void)command_to_json(Command{proof});
 #ifdef VERTEX_HAS_CONSTRAINT_AUTHORING
-                        auto prefix=snapshot;
-                        prefix.history_=std::make_shared<const std::vector<RevisionRecord>>(
-                            snapshot.history().begin(),snapshot.history().begin()+index);
-                        prefix.revision_=previous.revision;
                         const auto& saved=proof.phase_assembly_catalog_edit_intent.at("source_saved_revision");
-                        prefix.saved_revision_=saved.is_null() ? std::nullopt :
+                        const auto saved_rev = saved.is_null() ? std::nullopt :
                             std::optional<Revision>{command_revision(saved,"Phase-isolated assembly edit source save revision")};
-                        if (prefix.saved_revision_ && *prefix.saved_revision_>prefix.revision_)
-                            throw std::invalid_argument("Phase-isolated assembly edit captured save revision is outside its source prefix");
-                        prefix.named_revisions_=expected_names;
-                        prefix.editable_=true;
-                        prefix.read_only_reason_.clear();
-                        if (prefix.uses_active_phase_constraints()!=active_policies.at(index-1))
-                            throw std::invalid_argument("Phase-isolated assembly edit source policy differs from admitted ancestry");
+                        auto prefix = make_restore_prefix(
+                            index, previous, saved_rev,
+                            "Phase-isolated assembly edit captured save revision is outside its source prefix", true,
+                            "Phase-isolated assembly edit source policy differs from admitted ancestry");
                         // This prefix has already been admitted chronologically.
                         // Seal its prior ledgers so preparation's real-source
                         // fork cannot recursively restore the same ancestry.
@@ -12328,18 +12372,10 @@ Document Document::restore(DocumentSnapshot snapshot) {
 #ifdef VERTEX_HAS_CONSTRAINT_AUTHORING
                         // Replay against the admitted source prefix, never the
                         // future event or a synthetic entity-only snapshot.
-                        auto prefix=snapshot;
-                        prefix.history_=std::make_shared<const std::vector<RevisionRecord>>(
-                            snapshot.history().begin(),snapshot.history().begin()+index);
-                        prefix.revision_=previous.revision;
-                        prefix.saved_revision_=mixed_selection_edit_source_saved_revision(proof.mixed_selection_edit_intent);
-                        if (prefix.saved_revision_ && *prefix.saved_revision_>prefix.revision_)
-                            throw std::invalid_argument("Mixed selection edit captured save revision is outside its source prefix");
-                        prefix.named_revisions_=expected_names;
-                        prefix.editable_=true;
-                        prefix.read_only_reason_.clear();
-                        if (prefix.uses_active_phase_constraints()!=active_policies.at(index-1))
-                            throw std::invalid_argument("Mixed selection edit source policy differs from admitted ancestry");
+                        auto prefix = make_restore_prefix(
+                            index, previous, mixed_selection_edit_source_saved_revision(proof.mixed_selection_edit_intent),
+                            "Mixed selection edit captured save revision is outside its source prefix", true,
+                            "Mixed selection edit source policy differs from admitted ancestry");
                         seal_snapshot_admission(prefix,*prior_boundary_history,*prior_stair_history,
                             prior_unsupported_history);
                         const auto reviews=mixed_selection_edit_room_reviews(proof.mixed_selection_edit_intent);
@@ -12363,16 +12399,9 @@ Document Document::restore(DocumentSnapshot snapshot) {
                     } else if (has_mixed_clipboard_placement(proof)) {
                         (void)command_to_json(Command{proof});
 #ifdef VERTEX_HAS_CONSTRAINT_AUTHORING
-                        auto prefix=snapshot;
-                        prefix.history_=std::make_shared<const std::vector<RevisionRecord>>(
-                            snapshot.history().begin(),snapshot.history().begin()+index);
-                        prefix.revision_=previous.revision;
-                        prefix.saved_revision_=mixed_clipboard_placement_source_saved_revision(proof.clipboard_placement_intent);
-                        if (prefix.saved_revision_ && *prefix.saved_revision_>prefix.revision_)
-                            throw std::invalid_argument("Clipboard placement captured save revision is outside its source prefix");
-                        prefix.named_revisions_=expected_names;
-                        prefix.editable_=true;
-                        prefix.read_only_reason_.clear();
+                        auto prefix = make_restore_prefix(
+                            index, previous, mixed_clipboard_placement_source_saved_revision(proof.clipboard_placement_intent),
+                            "Clipboard placement captured save revision is outside its source prefix", false, nullptr);
                         validate_mixed_clipboard_placement_source(prefix,proof.clipboard_placement_intent);
                         expected.entities=completed_boundary_constraint_entities(identity_history,previous.entities,previous.assets,
                             proof,true,active_policies.at(index-1),dimension_source);
@@ -12382,18 +12411,10 @@ Document Document::restore(DocumentSnapshot snapshot) {
                     } else if (has_phase_selection_removal(proof)) {
                         (void)command_to_json(Command{proof});
 #ifdef VERTEX_HAS_CONSTRAINT_AUTHORING
-                        auto prefix=snapshot;
-                        prefix.history_=std::make_shared<const std::vector<RevisionRecord>>(
-                            snapshot.history().begin(),snapshot.history().begin()+index);
-                        prefix.revision_=previous.revision;
-                        prefix.saved_revision_=phase_selection_removal_source_saved_revision(proof.phase_selection_removal_intent);
-                        if (prefix.saved_revision_ && *prefix.saved_revision_>prefix.revision_)
-                            throw std::invalid_argument("Phase selection removal captured save revision is outside its source prefix");
-                        prefix.named_revisions_=expected_names;
-                        prefix.editable_=true;
-                        prefix.read_only_reason_.clear();
-                        if (prefix.uses_active_phase_constraints()!=active_policies.at(index-1))
-                            throw std::invalid_argument("Phase selection removal source policy differs from its admitted ancestry");
+                        auto prefix = make_restore_prefix(
+                            index, previous, phase_selection_removal_source_saved_revision(proof.phase_selection_removal_intent),
+                            "Phase selection removal captured save revision is outside its source prefix", true,
+                            "Phase selection removal source policy differs from its admitted ancestry");
                         expected.entities=checked_phase_selection_removal_replay(prefix,proof.phase_selection_removal_intent);
 #else
                         throw std::invalid_argument("Phase selection removal requires the production constraint authoring engine");
@@ -12403,18 +12424,10 @@ Document Document::restore(DocumentSnapshot snapshot) {
 #ifdef VERTEX_HAS_CONSTRAINT_AUTHORING
                         // Replay only the admitted ancestry with the exact captured
                         // save authority; the full future history cannot be a source.
-                        auto prefix=snapshot;
-                        prefix.history_=std::make_shared<const std::vector<RevisionRecord>>(
-                            snapshot.history().begin(),snapshot.history().begin()+index);
-                        prefix.revision_=previous.revision;
-                        prefix.saved_revision_=ordinary_selection_removal_source_saved_revision(proof.ordinary_selection_removal_intent);
-                        if (prefix.saved_revision_ && *prefix.saved_revision_>prefix.revision_)
-                            throw std::invalid_argument("Ordinary selection removal captured save revision is outside its source prefix");
-                        prefix.named_revisions_=expected_names;
-                        prefix.editable_=true;
-                        prefix.read_only_reason_.clear();
-                        if (prefix.uses_active_phase_constraints()!=active_policies.at(index-1))
-                            throw std::invalid_argument("Ordinary selection removal source policy differs from its admitted ancestry");
+                        auto prefix = make_restore_prefix(
+                            index, previous, ordinary_selection_removal_source_saved_revision(proof.ordinary_selection_removal_intent),
+                            "Ordinary selection removal captured save revision is outside its source prefix", true,
+                            "Ordinary selection removal source policy differs from its admitted ancestry");
                         expected.entities=replay_completed_ordinary_selection_removal(prefix,proof.ordinary_selection_removal_intent);
 #else
                         throw std::invalid_argument("Ordinary selection removal requires the production constraint authoring engine");
@@ -12425,18 +12438,10 @@ Document Document::restore(DocumentSnapshot snapshot) {
                         // Build only the already admitted source prefix. Forking
                         // the full snapshot here would recursively validate this
                         // event and lose the staged history authority.
-                        auto prefix=snapshot;
-                        prefix.history_=std::make_shared<const std::vector<RevisionRecord>>(
-                            snapshot.history().begin(),snapshot.history().begin()+index);
-                        prefix.revision_=previous.revision;
-                        prefix.saved_revision_=mixed_selection_removal_source_saved_revision(proof.mixed_selection_removal_intent);
-                        if (prefix.saved_revision_ && *prefix.saved_revision_>prefix.revision_)
-                            throw std::invalid_argument("Mixed selection removal captured save revision is outside its source prefix");
-                        prefix.named_revisions_=expected_names;
-                        prefix.editable_=true;
-                        prefix.read_only_reason_.clear();
-                        if (prefix.uses_active_phase_constraints()!=active_policies.at(index-1))
-                            throw std::invalid_argument("Mixed selection removal source policy differs from its admitted ancestry");
+                        auto prefix = make_restore_prefix(
+                            index, previous, mixed_selection_removal_source_saved_revision(proof.mixed_selection_removal_intent),
+                            "Mixed selection removal captured save revision is outside its source prefix", true,
+                            "Mixed selection removal source policy differs from its admitted ancestry");
                         expected.entities=replay_mixed_selection_removal(prefix,proof.mixed_selection_removal_intent);
                         validate_phase_mixed_removal_dependents(prefix,expected.entities,proof.mixed_selection_removal_intent);
 #else

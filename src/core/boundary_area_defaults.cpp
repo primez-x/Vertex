@@ -442,6 +442,7 @@ CalculationProfile default_calculation_profile() {
          {"survey", ClassificationRule{false, false}},
          {"room", ClassificationRule{true, true}},
          {"living", ClassificationRule{true, true}},
+         {"living_area", ClassificationRule{true, true}},
          {"interior", ClassificationRule{false, false}},
          {"exterior", ClassificationRule{true, false}},
          {"party", ClassificationRule{true, false}}}};

@@ -1848,6 +1848,45 @@ void test_physical_curve_input_proof_codec_and_restore() {
     require(document.snapshot().entities() == after.entities(), "physical curve redo differs");
 }
 
+void test_envelope_v67_round_trips_through_command_codec() {
+    using namespace sketch;
+    const std::string digest(64, 'a');
+    ApplyBoundaryConstraintChanges command;
+    command.expected_revision = 3;
+    command.message = "Duplicate component";
+    command.qualified_embedded_assembly_copy_completion = true;
+    command.qualified_embedded_assembly_copy_intent = nlohmann::json{
+        {"version", 1},
+        {"expected_revision", 3},
+        {"source_snapshot_digest", digest},
+        {"source_authoring_digest", digest},
+        {"source_entities_digest", digest},
+        {"source_saved_revision", nullptr},
+        {"targets", nlohmann::json::array({nlohmann::json{
+            {"catalog_id", "catalog-1"},
+            {"instance_id", "inst-1"},
+            {"copy_instance_id", "inst-2"},
+            {"transform", nlohmann::json{
+                {"pivot", nlohmann::json::array({0.0, 0.0, 0.0})},
+                {"offset", nlohmann::json::array({1.0, 0.0, 0.0})},
+                {"rotation_z_radians", 0.0},
+                {"scale", 1.0},
+                {"flip_horizontal", false},
+                {"flip_vertical", false}
+            }}
+        }})},
+        {"copied_dimension_ids", nlohmann::json::object()},
+        {"message", "Duplicate component"}
+    };
+    const auto encoded = command_to_json(Command{command});
+    require(encoded.at("version") == 67, "embedded assembly copy must serialize as envelope v67");
+    const auto decoded = std::get<ApplyBoundaryConstraintChanges>(command_from_json(encoded));
+    require(decoded.qualified_embedded_assembly_copy_completion &&
+            decoded.expected_revision == 3 &&
+            decoded.qualified_embedded_assembly_copy_intent == command.qualified_embedded_assembly_copy_intent,
+            "envelope v67 must round-trip through command_from_json");
+}
+
 int main() {
     sketch::testing::noninteractive_errors();
     try {
@@ -1877,6 +1916,7 @@ int main() {
         test_curved_wall_proof_codec_and_replay();
         test_physical_curve_input_proof_codec_and_restore();
         test_direct_constraint_topology_admission();
+        test_envelope_v67_round_trips_through_command_codec();
     } catch (const std::exception& error) {
         std::cerr << "document_tests: unexpected exception: " << error.what() << '\n';
         return 1;

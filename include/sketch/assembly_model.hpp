@@ -316,4 +316,25 @@ private:
     std::vector<AssemblyInstance> instances_;
 };
 
+inline constexpr int kMaximumAssemblySchemaVersion = 9;
+
+[[nodiscard]] inline bool is_supported_assembly_schema(std::string_view schema) noexcept {
+    constexpr std::string_view prefix = "sketch.assemblies.v";
+    if (!schema.starts_with(prefix) || schema.size() <= prefix.size()) return false;
+    int version = 0;
+    for (const char ch : schema.substr(prefix.size())) {
+        if (ch < '0' || ch > '9') return false;
+        version = version * 10 + (ch - '0');
+        if (version > kMaximumAssemblySchemaVersion) return false;
+    }
+    return version >= 1 && version <= kMaximumAssemblySchemaVersion;
+}
+
+[[nodiscard]] inline bool has_supported_assembly_schema(const nlohmann::json& model) noexcept {
+    if (!model.is_object()) return false;
+    const auto found = model.find("schema");
+    return found != model.end() && found->is_string() &&
+           is_supported_assembly_schema(found->get_ref<const std::string&>());
+}
+
 } // namespace sketch

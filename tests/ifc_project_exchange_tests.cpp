@@ -3009,6 +3009,133 @@ void joined_building_frames_and_aggregate_caps() {
 }
 #endif
 
+void utf8_step_string_round_trip() {
+    using namespace sketch;
+    using Json = nlohmann::json;
+    const std::string utf8_label = "Caf\xC3\xA9 25m\xC2\xB2 \xE2\x80\x94 45\xC2\xB0";
+    Entity room{"room-utf8", "boundary", {
+        {"name", utf8_label},
+        {"classification", utf8_label},
+        {"boundary", Json::array({
+            {{"start", {0.0, 0.0}}, {"end", {5.0, 0.0}}, {"sweep_radians", 0.0}},
+            {{"start", {5.0, 0.0}}, {"end", {5.0, 5.0}}, {"sweep_radians", 0.0}},
+            {{"start", {5.0, 5.0}}, {"end", {0.0, 5.0}}, {"sweep_radians", 0.0}},
+            {{"start", {0.0, 5.0}}, {"end", {0.0, 0.0}}, {"sweep_radians", 0.0}}
+        })}
+    }, false, Json::object()};
+    const auto exported = export_project_ifc(Document::create({room}).snapshot());
+    check(exported.step.find("\\X2\\00E9\\X0\\") != std::string::npos &&
+          exported.step.find("\\X2\\00B2\\X0\\") != std::string::npos &&
+          exported.step.find("\\X2\\2014\\X0\\") != std::string::npos &&
+          exported.step.find("\\X2\\00B0\\X0\\") != std::string::npos,
+          "IFC export must encode UTF-8 text using ISO-10303-21 \\X2\\...\\X0\\ escapes");
+    const auto imported = import_project_ifc(exported.step);
+    check(imported.entities.size() == 1 &&
+          imported.entities[0].properties.value("classification", std::string{}) == utf8_label &&
+          imported.entities[0].properties.value("ifc_description", std::string{}) == "boundary:" + utf8_label,
+          "IFC import must round-trip ISO-10303-21 UTF-8 escapes exactly");
+
+    const std::string path_label = R"(C:\PA\plan\X2\0041\X0\)";
+    Entity path_room = room;
+    path_room.id = "room-path";
+    path_room.properties["classification"] = path_label;
+    const auto path_exported = export_project_ifc(Document::create({path_room}).snapshot());
+    check(path_exported.step.find(R"(C:\\PA\\plan\\X2\\0041\\X0\\)") != std::string::npos,
+          "IFC export must escape backslashes as double backslashes");
+    const auto path_imported = import_project_ifc(path_exported.step);
+    check(path_imported.entities.size() == 1 &&
+          path_imported.entities[0].properties.value("classification", std::string{}) == path_label,
+          "IFC import must round-trip literal backslashes without interpreting STEP directives");
+}
+
+void ifc2x3_columns_beams_and_yaw_placement() {
+    using namespace sketch;
+    using Json = nlohmann::json;
+    const Entity rect_col{"col-rect", "column", Json{
+        {"version", 1}, {"form", "rectangular_column"},
+        {"base_center_m", {2.0, 3.0, 0.5}},
+        {"width_m", 0.4}, {"depth_m", 0.6}, {"height_m", 3.0},
+        {"rotation_rad", 0.5}
+    }, false, Json::object()};
+    const Entity circ_col{"col-circ", "column", Json{
+        {"version", 1}, {"form", "circular_column"},
+        {"base_center_m", {6.0, 3.0, 0.0}},
+        {"radius_m", 0.25}, {"height_m", 2.8},
+        {"rotation_rad", 0.0}
+    }, false, Json::object()};
+    const Entity beam{"beam-1", "beam", Json{
+        {"version", 1}, {"form", "straight_beam"},
+        {"start_m", {2.0, 3.0, 3.3}}, {"end_m", {6.0, 3.0, 3.3}},
+        {"up_dir", {0.0, 0.0, 1.0}},
+        {"width_m", 0.3}, {"depth_m", 0.4}
+    }, false, Json::object()};
+    const auto exported = export_project_ifc(Document::create({rect_col, circ_col, beam}).snapshot());
+    check(exported.step.find("=IFCCOLUMN(") != std::string::npos &&
+          exported.step.find("=IFCBEAM(") != std::string::npos,
+          "IFC export must emit IFCCOLUMN and IFCBEAM products for non-required structural objects");
+    const auto imported = import_project_ifc(exported.step);
+    int columns = 0;
+    int beams = 0;
+    for (const auto& entity : imported.entities) {
+        if (entity.type == "column") ++columns;
+        if (entity.type == "beam") {
+            ++beams;
+            check(std::abs(entity.properties.at("start_m")[2].get<double>() - 3.3) < 1e-6 &&
+                  std::abs(entity.properties.at("depth_m").get<double>() - 0.4) < 1e-6,
+                  "imported beam must recover centerline elevation and depth");
+        }
+    }
+    check(columns == 2 && beams == 1,
+          "IFC import must reconstruct exported rectangular column, circular column, and horizontal beam");
+
+    // IFC2X3 schema + 90-degree horizontal Z-up yaw rotation placement
+    const std::string ifc2x3_step =
+        "ISO-10303-21;\n"
+        "HEADER;\n"
+        "FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');\n"
+        "FILE_NAME('ifc2x3.ifc','2026-01-01T00:00:00',(''),(''),'','','');\n"
+        "FILE_SCHEMA(('IFC2X3'));\n"
+        "ENDSEC;\n"
+        "DATA;\n"
+        "#1=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n"
+        "#2=IFCUNITASSIGNMENT((#1));\n"
+        "#3=IFCPROJECT('0000000000000000000001',$,'Proj',$,$,$,$,$,#2);\n"
+        "#10=IFCCARTESIANPOINT((10.,20.,1.));\n"
+        "#11=IFCDIRECTION((0.,0.,1.));\n"
+        "#12=IFCDIRECTION((0.,1.,0.));\n"
+        "#13=IFCAXIS2PLACEMENT3D(#10,#11,#12);\n"
+        "#14=IFCLOCALPLACEMENT($,#13);\n"
+        "#20=IFCCARTESIANPOINT((0.,0.));\n"
+        "#21=IFCCARTESIANPOINT((2.,0.));\n"
+        "#22=IFCCARTESIANPOINT((2.,1.));\n"
+        "#23=IFCCARTESIANPOINT((0.,1.));\n"
+        "#24=IFCCARTESIANPOINT((0.,0.));\n"
+        "#25=IFCPOLYLINE((#20,#21,#22,#23,#24));\n"
+        "#26=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#25);\n"
+        "#27=IFCCARTESIANPOINT((0.,0.,0.));\n"
+        "#28=IFCAXIS2PLACEMENT3D(#27,$,$);\n"
+        "#29=IFCEXTRUDEDAREASOLID(#26,#28,#11,3.);\n"
+        "#30=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#29));\n"
+        "#31=IFCPRODUCTDEFINITIONSHAPE($,$,(#30));\n"
+        "#32=IFCCOLUMN('0000000000000000000002',$,'Col2x3',$,$,#14,#31,$);\n"
+        "ENDSEC;\n"
+        "END-ISO-10303-21;\n";
+    const auto imported_2x3 = import_project_ifc(ifc2x3_step);
+    check(imported_2x3.entities.size() == 1 &&
+          imported_2x3.entities[0].properties.value("classification", std::string{}) == "ifc_column" &&
+          std::abs(imported_2x3.entities[0].properties.value("elevation_m", 0.0) - 1.0) < 1e-9 &&
+          std::none_of(imported_2x3.diagnostics.begin(), imported_2x3.diagnostics.end(),
+                       [](const auto& d) { return d.code == "placement_rotation_unsupported"; }),
+          "IFC2X3 horizontal Z-up yaw placement must import cleanly without rotation failure");
+    // Verify 90-degree CCW yaw rotated (2,0) around (10,20) to (10,22)
+    const auto& seg0 = imported_2x3.entities[0].properties.at("boundary")[0];
+    check(std::abs(seg0.at("start")[0].get<double>() - 10.0) < 1e-6 &&
+          std::abs(seg0.at("start")[1].get<double>() - 20.0) < 1e-6 &&
+          std::abs(seg0.at("end")[0].get<double>() - 10.0) < 1e-6 &&
+          std::abs(seg0.at("end")[1].get<double>() - 22.0) < 1e-6,
+          "IFC horizontal yaw placement must rotate product coordinates into world space");
+}
+
 int main() {
     try {
         const auto stage = [](const char* name, auto operation) {
@@ -3016,6 +3143,8 @@ int main() {
             catch (const std::exception& error) { throw std::runtime_error(std::string(name)+": "+error.what()); }
         };
         stage("core and native exchange",run);
+        stage("UTF-8 STEP string round-trip", utf8_step_string_round_trip);
+        stage("IFC2X3 columns, beams, and yaw placement", ifc2x3_columns_beams_and_yaw_placement);
         stage("explicit site export consumer",explicit_site_export_consumer);
 #ifdef SKETCH_IFC_NATIVE_GEOMETRY
         stage("joined wall exchange",joined_wall_exchange);

@@ -506,6 +506,60 @@ class IfcAdapterTests(unittest.TestCase):
         self.assertEqual(result["boundaries"],[])
         self.assertIn({"source_id":str(product.id()),"source_kind":"IfcBuildingElementProxy","code":"ifc_section_not_closed"},result["diagnostics"])
 
+    def test_mtext_normalizes_to_text_and_reports_simplification(self):
+        doc = ezdxf.new("R2013")
+        mtext = doc.modelspace().add_mtext(
+            r"{\fArial;Living\PRoom}",
+            dxfattribs={"insert": (5, 7), "char_height": 0.4, "rotation": 30, "layer": "Notes"},
+        )
+        bottom_left = doc.modelspace().add_mtext(
+            "Kitchen",
+            dxfattribs={"insert": (1, 2), "char_height": 0.5, "rotation": 0, "attachment_point": 7, "layer": "Notes"},
+        )
+        result, parsed = normalized(doc)
+        entities = list(parsed.modelspace())
+        self.assertEqual(len(entities), 2)
+        self.assertEqual(entities[0].dxftype(), "TEXT")
+        self.assertEqual(entities[0].dxf.text, "Living Room")
+        self.assertEqual(entities[0].dxf.layer, "Notes")
+        self.assertAlmostEqual(entities[0].dxf.height, 0.4)
+        self.assertAlmostEqual(entities[0].dxf.rotation, 30.0)
+        # Default attachment_point=1 (top-left) shifts by (0, -char_height) rotated 30 deg.
+        self.assertAlmostEqual(entities[0].dxf.insert.x, 5.0 + 0.4 * 0.5, places=6)
+        self.assertAlmostEqual(entities[0].dxf.insert.y, 7.0 - 0.4 * (3 ** 0.5) / 2.0, places=6)
+        self.assertEqual(entities[0].dxf.halign, 0)
+        self.assertEqual(entities[0].dxf.valign, 0)
+        self.assertEqual(entities[1].dxf.text, "Kitchen")
+        self.assertAlmostEqual(entities[1].dxf.insert.x, 1.0, places=6)
+        self.assertAlmostEqual(entities[1].dxf.insert.y, 2.0, places=6)
+        self.assertIn(
+            {"source_id": mtext.dxf.handle, "source_kind": "MTEXT", "code": "dxf_mtext_simplified"},
+            result["diagnostics"],
+        )
+        self.assertNotIn(
+            {"source_id": bottom_left.dxf.handle, "source_kind": "MTEXT", "code": "dxf_mtext_simplified"},
+            result["diagnostics"],
+        )
+
+    def test_planar_spline_flattens_and_3d_spline_stays_unmapped(self):
+        doc = ezdxf.new("R2013")
+        planar = doc.modelspace().add_spline([(0, 0), (1, 2), (3, 1), (4, 0)], dxfattribs={"layer": "Curves"})
+        nonplanar = doc.modelspace().add_spline([(0, 0, 0), (1, 1, 2), (2, 0, 0)])
+        result, parsed = normalized(doc)
+        entities = list(parsed.modelspace())
+        self.assertEqual(len(entities), 1)
+        self.assertEqual(entities[0].dxftype(), "LWPOLYLINE")
+        self.assertEqual(entities[0].dxf.layer, "Curves")
+        self.assertGreaterEqual(len(entities[0]), 4)
+        self.assertIn(
+            {"source_id": planar.dxf.handle, "source_kind": "SPLINE", "code": "dxf_curve_approximated"},
+            result["diagnostics"],
+        )
+        self.assertIn(
+            {"source_id": nonplanar.dxf.handle, "source_kind": "SPLINE", "code": "dxf_geometry_not_mapped"},
+            result["diagnostics"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

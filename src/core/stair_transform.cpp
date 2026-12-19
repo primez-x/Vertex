@@ -155,11 +155,7 @@ void catalog_context(const Entity& catalog, const Entities& source) {
     }
 }
 bool supported_catalog(const Json& raw) {
-    const auto schema=field(raw,"schema");
-    if (!schema || !schema->is_string()) return false;
-    for (int version=1;version<=7;++version)
-        if (*schema=="sketch.assemblies.v"+std::to_string(version)) return true;
-    return false;
+    return has_supported_assembly_schema(raw);
 }
 bool affected_catalog(const Entity& catalog, const Names& hosts) {
     if (host_binding(catalog.extensions,hosts) || host_binding(catalog.properties,hosts)) return true;

@@ -302,10 +302,7 @@ void retire_phases(Entities& candidate, const Entities& source, const Phases& ph
     }
 }
 bool supported_catalog(const Json& model) {
-    const auto schema = field(model, "schema");
-    if (!schema || !schema->is_string()) return false;
-    for (int v = 1; v <= 8; ++v) if (*schema == "sketch.assemblies.v" + std::to_string(v)) return true;
-    return false;
+    return has_supported_assembly_schema(model);
 }
 // A complete typed operation may retire an actual row on its selected proposed
 // opening while retaining the shared catalog. This grants no carrier retirement

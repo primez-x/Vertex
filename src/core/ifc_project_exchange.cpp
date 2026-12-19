@@ -118,11 +118,90 @@ Number number(std::string_view value) {
     return result;
 }
 
+bool is_allowed_codepoint(std::uint32_t cp) {
+    if (cp == '\t' || cp == '\r' || cp == '\n') return true;
+    if (cp >= 0x20u && cp <= 0x7Eu) return true;
+    if (cp >= 0xA0u && cp <= 0x10FFFFu && !(cp >= 0xD800u && cp <= 0xDFFFu)) return true;
+    return false;
+}
+
+std::uint32_t decode_utf8_at(std::string_view value, std::size_t& index) {
+    const auto b0 = static_cast<unsigned char>(value[index]);
+    if (b0 < 0x80u) {
+        ++index;
+        return b0;
+    }
+    if ((b0 & 0xE0u) == 0xC0u) {
+        require(index + 1 < value.size());
+        const auto b1 = static_cast<unsigned char>(value[index + 1]);
+        require((b1 & 0xC0u) == 0x80u);
+        const std::uint32_t cp = ((b0 & 0x1Fu) << 6) | (b1 & 0x3Fu);
+        require(cp >= 0x80u);
+        index += 2;
+        return cp;
+    }
+    if ((b0 & 0xF0u) == 0xE0u) {
+        require(index + 2 < value.size());
+        const auto b1 = static_cast<unsigned char>(value[index + 1]);
+        const auto b2 = static_cast<unsigned char>(value[index + 2]);
+        require((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u);
+        const std::uint32_t cp = ((b0 & 0x0Fu) << 12) | ((b1 & 0x3Fu) << 6) | (b2 & 0x3Fu);
+        require(cp >= 0x800u && !(cp >= 0xD800u && cp <= 0xDFFFu));
+        index += 3;
+        return cp;
+    }
+    if ((b0 & 0xF8u) == 0xF0u) {
+        require(index + 3 < value.size());
+        const auto b1 = static_cast<unsigned char>(value[index + 1]);
+        const auto b2 = static_cast<unsigned char>(value[index + 2]);
+        const auto b3 = static_cast<unsigned char>(value[index + 3]);
+        require((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u && (b3 & 0xC0u) == 0x80u);
+        const std::uint32_t cp =
+            ((b0 & 0x07u) << 18) | ((b1 & 0x3Fu) << 12) | ((b2 & 0x3Fu) << 6) | (b3 & 0x3Fu);
+        require(cp >= 0x10000u && cp <= 0x10FFFFu);
+        index += 4;
+        return cp;
+    }
+    invalid();
+}
+
+void append_utf8(std::string& out, std::uint32_t cp) {
+    require(is_allowed_codepoint(cp));
+    if (cp < 0x80u) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800u) {
+        out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else if (cp < 0x10000u) {
+        out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else {
+        out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    }
+}
+
+int step_hex_digit(char ch) {
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+    return -1;
+}
+
+void append_hex_fixed(std::string& out, std::uint32_t value, int digits) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    for (int shift = (digits - 1) * 4; shift >= 0; shift -= 4) {
+        out.push_back(kHex[(value >> shift) & 0xFu]);
+    }
+}
+
 void printable(std::string_view value, const IfcExchangeLimits& limits) {
     require(value.size() <= limits.max_string_bytes);
-    for (const auto character : value) {
-        const auto c = static_cast<unsigned char>(character);
-        require(c == '\t' || c == '\r' || c == '\n' || (c >= 32 && c <= 126));
+    for (std::size_t index = 0; index < value.size();) {
+        require(is_allowed_codepoint(decode_utf8_at(value, index)));
     }
 }
 
@@ -208,15 +287,93 @@ std::string decode_string(std::string_view value, const IfcExchangeLimits& limit
     value = trim(value);
     if (value == "$") return {};
     require(value.size() >= 2 && value.front() == '\'' && value.back() == '\'');
+    const auto inner = value.substr(1, value.size() - 2);
     std::string result;
-    result.reserve(value.size() - 2);
-    for (std::size_t index = 1; index + 1 < value.size(); ++index) {
-        if (value[index] == '\'' && index + 1 < value.size() - 1 && value[index + 1] == '\'') {
+    result.reserve(inner.size());
+    for (std::size_t index = 0; index < inner.size();) {
+        if (inner[index] == '\'' && index + 1 < inner.size() && inner[index + 1] == '\'') {
             result.push_back('\'');
-            ++index;
-        } else {
-            result.push_back(value[index]);
+            index += 2;
+            continue;
         }
+        if (inner[index] == '\\') {
+            if (index + 1 < inner.size() && inner[index + 1] == '\\') {
+                result.push_back('\\');
+                index += 2;
+                continue;
+            }
+            if (index + 4 <= inner.size() && inner.substr(index, 4) == "\\X2\\") {
+                const auto end = inner.find("\\X0\\", index + 4);
+                if (end != std::string_view::npos && (end - (index + 4)) % 4 == 0 && end > index + 4) {
+                    bool ok = true;
+                    std::string decoded_run;
+                    for (std::size_t pos = index + 4; pos < end; pos += 4) {
+                        std::uint32_t cp = 0;
+                        for (std::size_t k = 0; k < 4; ++k) {
+                            const int d = step_hex_digit(inner[pos + k]);
+                            if (d < 0) { ok = false; break; }
+                            cp = (cp << 4) | static_cast<std::uint32_t>(d);
+                        }
+                        if (!ok || !is_allowed_codepoint(cp)) { ok = false; break; }
+                        append_utf8(decoded_run, cp);
+                    }
+                    if (ok) {
+                        result += decoded_run;
+                        index = end + 4;
+                        continue;
+                    }
+                }
+            }
+            if (index + 4 <= inner.size() && inner.substr(index, 4) == "\\X4\\") {
+                const auto end = inner.find("\\X0\\", index + 4);
+                if (end != std::string_view::npos && (end - (index + 4)) % 8 == 0 && end > index + 4) {
+                    bool ok = true;
+                    std::string decoded_run;
+                    for (std::size_t pos = index + 4; pos < end; pos += 8) {
+                        std::uint32_t cp = 0;
+                        for (std::size_t k = 0; k < 8; ++k) {
+                            const int d = step_hex_digit(inner[pos + k]);
+                            if (d < 0) { ok = false; break; }
+                            cp = (cp << 4) | static_cast<std::uint32_t>(d);
+                        }
+                        if (!ok || !is_allowed_codepoint(cp)) { ok = false; break; }
+                        append_utf8(decoded_run, cp);
+                    }
+                    if (ok) {
+                        result += decoded_run;
+                        index = end + 4;
+                        continue;
+                    }
+                }
+            }
+            if (index + 5 <= inner.size() && inner.substr(index, 3) == "\\X\\") {
+                const int hi = step_hex_digit(inner[index + 3]);
+                const int lo = step_hex_digit(inner[index + 4]);
+                if (hi >= 0 && lo >= 0) {
+                    const auto cp = static_cast<std::uint32_t>((hi << 4) | lo);
+                    if (is_allowed_codepoint(cp)) {
+                        append_utf8(result, cp);
+                        index += 5;
+                        continue;
+                    }
+                }
+            }
+            if (index + 4 <= inner.size() && inner.substr(index, 3) == "\\S\\") {
+                const auto raw = static_cast<unsigned char>(inner[index + 3]);
+                const auto cp = static_cast<std::uint32_t>(raw) + 0x80u;
+                if (raw >= 0x20u && raw <= 0x7Eu && is_allowed_codepoint(cp)) {
+                    append_utf8(result, cp);
+                    index += 4;
+                    continue;
+                }
+            }
+            if (index + 4 <= inner.size() && inner[index + 1] == 'P' &&
+                inner[index + 2] >= 'A' && inner[index + 2] <= 'I' && inner[index + 3] == '\\') {
+                index += 4;
+                continue;
+            }
+        }
+        result.push_back(inner[index++]);
     }
     printable(result, limits);
     return result;
@@ -225,9 +382,36 @@ std::string decode_string(std::string_view value, const IfcExchangeLimits& limit
 std::string step_string(std::string_view value, const IfcExchangeLimits& limits) {
     printable(value, limits);
     std::string result("'");
-    for (const auto c : value) {
-        result.push_back(c);
-        if (c == '\'') result.push_back('\'');
+    result.reserve(value.size() + 2);
+    for (std::size_t index = 0; index < value.size();) {
+        const auto cp = decode_utf8_at(value, index);
+        if (cp < 0x80u) {
+            const char ch = static_cast<char>(cp);
+            result.push_back(ch);
+            if (ch == '\'' || ch == '\\') result.push_back(ch);
+        } else if (cp <= 0xFFFFu) {
+            result += "\\X2\\";
+            append_hex_fixed(result, cp, 4);
+            while (index < value.size()) {
+                std::size_t peek = index;
+                const auto next = decode_utf8_at(value, peek);
+                if (next < 0x80u || next > 0xFFFFu) break;
+                append_hex_fixed(result, next, 4);
+                index = peek;
+            }
+            result += "\\X0\\";
+        } else {
+            result += "\\X4\\";
+            append_hex_fixed(result, cp, 8);
+            while (index < value.size()) {
+                std::size_t peek = index;
+                const auto next = decode_utf8_at(value, peek);
+                if (next <= 0xFFFFu) break;
+                append_hex_fixed(result, next, 8);
+                index = peek;
+            }
+            result += "\\X0\\";
+        }
     }
     result.push_back('\'');
     return result;
@@ -320,11 +504,14 @@ ParsedStep parse_step(std::string_view bytes, const IfcExchangeLimits& limits) {
     const auto header_end = normalized.find("ENDSEC;", header == std::string::npos ? 0 : header + 7);
     const auto schema = normalized.find("FILE_SCHEMA", header == std::string::npos ? 0 : header);
     const auto schema_end = schema == std::string::npos ? std::string::npos : normalized.find(';', schema);
+    const auto schema_text = schema == std::string::npos || schema_end == std::string::npos
+        ? std::string{} : normalized.substr(schema, schema_end - schema);
     require(iso == 0 && header != std::string::npos && data != std::string::npos &&
             data_end != std::string::npos && finish != std::string::npos &&
             header_end != std::string::npos && header_end < data && data < data_end &&
             schema != std::string::npos && schema < header_end && schema_end != std::string::npos &&
-            normalized.substr(schema, schema_end - schema).find("IFC4") != std::string::npos);
+            (schema_text.find("IFC4") != std::string::npos ||
+             schema_text.find("IFC2X3") != std::string::npos));
     const auto finish_end = finish + std::string_view("END-ISO-10303-21;").size();
     require(trim(normalized.substr(finish_end)).empty());
 
@@ -437,6 +624,14 @@ std::optional<Segment> read_segment(const Json& value) {
     if (!start || !end || !value.at("sweep_radians").is_number()) return std::nullopt;
     const auto sweep = value.at("sweep_radians").get<double>();
     return std::isfinite(sweep) ? std::optional<Segment>(Segment{*start, *end, sweep}) : std::nullopt;
+}
+
+std::optional<double> positive_property(const Json& metadata, const char* key) {
+    const auto found = metadata.find(key);
+    if (found == metadata.end() || !found->is_number()) return std::nullopt;
+    const auto value = found->get<double>();
+    if (!std::isfinite(value) || value <= kTolerance || value > 1e12) return std::nullopt;
+    return value;
 }
 
 std::optional<Boundary> read_boundary(const Entity& entity) {
@@ -2325,6 +2520,117 @@ void export_product(const DocumentSnapshot& document, const Entity& entity,
                            "opening_assembly_not_exported");
 #endif
         }
+    } else if (type == "column" && !entity.required) {
+        if (!entity.properties.is_object()) {
+            add_diagnostic(diagnostics, entity.id, type, "column_geometry_not_representable");
+            return;
+        }
+        const auto form = entity.properties.value("form", std::string{});
+        const auto read_vec3_prop = [&](const char* key) -> std::optional<Point3> {
+            const auto found = entity.properties.find(key);
+            if (found == entity.properties.end() || !found->is_array() || found->size() != 3 ||
+                !(*found)[0].is_number() || !(*found)[1].is_number() || !(*found)[2].is_number())
+                return std::nullopt;
+            const Point3 value{(*found)[0].get<double>(), (*found)[1].get<double>(), (*found)[2].get<double>()};
+            return bounded_point(value) ? std::optional<Point3>(value) : std::nullopt;
+        };
+        const auto base = read_vec3_prop("base_center_m");
+        const auto height = positive_property(entity.properties, "height_m");
+        const auto rotation = entity.properties.contains("rotation_rad") && entity.properties.at("rotation_rad").is_number()
+            ? entity.properties.at("rotation_rad").get<double>() : 0.0;
+        if (!base || !height || !std::isfinite(rotation)) {
+            add_diagnostic(diagnostics, entity.id, type, "column_geometry_not_representable");
+            return;
+        }
+        if (form == "rectangular_column") {
+            const auto width = positive_property(entity.properties, "width_m");
+            const auto col_depth = positive_property(entity.properties, "depth_m");
+            if (!width || !col_depth) {
+                add_diagnostic(diagnostics, entity.id, type, "column_geometry_not_representable");
+                return;
+            }
+            const double cos_r = std::cos(rotation);
+            const double sin_r = std::sin(rotation);
+            const double hw = *width * 0.5;
+            const double hd = *col_depth * 0.5;
+            const auto corner = [&](double lx, double ly) {
+                return Vec2{base->x + cos_r * lx - sin_r * ly,
+                            base->y + sin_r * lx + cos_r * ly};
+            };
+            const Vec2 a = corner(-hw, -hd);
+            const Vec2 b = corner(hw, -hd);
+            const Vec2 c = corner(hw, hd);
+            const Vec2 d = corner(-hw, hd);
+            boundary = {{a, b, 0.0}, {b, c, 0.0}, {c, d, 0.0}, {d, a, 0.0}};
+        } else if (form == "circular_column") {
+            const auto radius = positive_property(entity.properties, "radius_m");
+            if (!radius) {
+                add_diagnostic(diagnostics, entity.id, type, "column_geometry_not_representable");
+                return;
+            }
+            constexpr int kCircleSegments = 24;
+            constexpr double kTwoPi = 6.283185307179586476925286766559;
+            std::vector<Vec2> ring;
+            ring.reserve(kCircleSegments);
+            for (int index = 0; index < kCircleSegments; ++index) {
+                const double angle = rotation + kTwoPi * static_cast<double>(index) / kCircleSegments;
+                ring.push_back({base->x + *radius * std::cos(angle),
+                                base->y + *radius * std::sin(angle)});
+            }
+            boundary.reserve(kCircleSegments);
+            for (int index = 0; index < kCircleSegments; ++index) {
+                boundary.push_back({ring[index], ring[(index + 1) % kCircleSegments], 0.0});
+            }
+        } else {
+            add_diagnostic(diagnostics, entity.id, type, "column_geometry_not_representable");
+            return;
+        }
+        product_type = "IFCCOLUMN";
+        depth = *height;
+        use_solid = true;
+        local_elevation = base->z;
+    } else if (type == "beam" && !entity.required) {
+        if (!entity.properties.is_object() || entity.properties.value("form", std::string{}) != "straight_beam") {
+            add_diagnostic(diagnostics, entity.id, type, "beam_geometry_not_representable");
+            return;
+        }
+        const auto read_vec3_prop = [&](const char* key) -> std::optional<Point3> {
+            const auto found = entity.properties.find(key);
+            if (found == entity.properties.end() || !found->is_array() || found->size() != 3 ||
+                !(*found)[0].is_number() || !(*found)[1].is_number() || !(*found)[2].is_number())
+                return std::nullopt;
+            const Point3 value{(*found)[0].get<double>(), (*found)[1].get<double>(), (*found)[2].get<double>()};
+            return bounded_point(value) ? std::optional<Point3>(value) : std::nullopt;
+        };
+        const auto start = read_vec3_prop("start_m");
+        const auto end = read_vec3_prop("end_m");
+        const auto up = read_vec3_prop("up_dir");
+        const auto width = positive_property(entity.properties, "width_m");
+        const auto beam_depth = positive_property(entity.properties, "depth_m");
+        if (!start || !end || !up || !width || !beam_depth ||
+            std::abs(start->z - end->z) > kTolerance) {
+            add_diagnostic(diagnostics, entity.id, type, "beam_geometry_not_representable");
+            return;
+        }
+        const double length = std::hypot(end->x - start->x, end->y - start->y);
+        const double up_norm = std::hypot(up->x, up->y, up->z);
+        if (!std::isfinite(length) || length <= kTolerance || up_norm <= kTolerance ||
+            std::abs(up->x) > kTolerance * up_norm || std::abs(up->y) > kTolerance * up_norm ||
+            up->z <= kTolerance * up_norm) {
+            add_diagnostic(diagnostics, entity.id, type, "beam_geometry_not_representable");
+            return;
+        }
+        const Vec2 normal{-(end->y - start->y) / length * (*width * 0.5),
+                          (end->x - start->x) / length * (*width * 0.5)};
+        const Vec2 a{start->x - normal.x, start->y - normal.y};
+        const Vec2 b{end->x - normal.x, end->y - normal.y};
+        const Vec2 c{end->x + normal.x, end->y + normal.y};
+        const Vec2 d{start->x + normal.x, start->y + normal.y};
+        boundary = {{a, b, 0.0}, {b, c, 0.0}, {c, d, 0.0}, {d, a, 0.0}};
+        product_type = "IFCBEAM";
+        depth = *beam_depth;
+        use_solid = true;
+        local_elevation = start->z - *beam_depth * 0.5;
     } else if (type == "property" || type == "building" || type == "floor" || type == "layer" ||
                type == "sheet" || type == "view" || type == "sheet_view_model" ||
                type == "reference_asset" || type == "dxf_source") {
@@ -2440,7 +2746,8 @@ void export_product(const DocumentSnapshot& document, const Entity& entity,
     if (product_type == "IFCSPACE") context.aggregate(context.storey, product_id, "storey-space:" + entity.id);
     else if (type != "opening") context.contain(product_id);
     if (type == "wall") export_wall_construction(entity, product_id, context, diagnostics);
-    if (type == "wall" || type == "slab" || type == "opening") {
+    if (type == "wall" || type == "slab" || type == "opening" ||
+        type == "column" || type == "beam") {
         retain_properties(entity, product_id, context, diagnostics);
     }
 #ifdef SKETCH_IFC_NATIVE_GEOMETRY
@@ -2451,12 +2758,20 @@ void export_product(const DocumentSnapshot& document, const Entity& entity,
 struct GeometryResult {
     std::optional<Boundary> boundary;
     std::optional<double> depth;
+    RigidFrame frame{};
     Vec2 translation{};
     bool has_translation{};
     bool rotated{};
     bool reliable{true};
     double elevation{};
 };
+
+RigidFrame compose_frame(const RigidFrame& parent, const RigidFrame& child) {
+    return RigidFrame{
+        world_point(parent, child.origin),
+        {parent.x.x * child.x.x - parent.x.y * child.x.y,
+         parent.x.y * child.x.x + parent.x.x * child.x.y}};
+}
 
 std::optional<Point3> unit_direction(const ParsedStep& parsed, std::string_view value,
     Point3 fallback, std::size_t& count, const IfcExchangeLimits& limits) {
@@ -2473,6 +2788,31 @@ std::optional<Point3> unit_direction(const ParsedStep& parsed, std::string_view 
     const double norm = std::hypot(direction.x, direction.y, direction.z);
     if (std::abs(norm-1.0) > kTolerance) return std::nullopt;
     return direction;
+}
+
+std::optional<RigidFrame> rigid_axis_placement(const ParsedStep& parsed, const StepRecord& axis,
+    std::size_t& count, const IfcExchangeLimits& limits) {
+    if (axis.type != "IFCAXIS2PLACEMENT3D") return std::nullopt;
+    const auto axis_fields = split_top_level(axis.args, count, limits);
+    require(axis_fields.size() == 3);
+    // IFC4 AxisAndRefDirProvision requires both directions or neither.
+    if ((axis_fields[1] == "$") != (axis_fields[2] == "$")) return std::nullopt;
+    const auto up = unit_direction(parsed, axis_fields[1], {0,0,1}, count, limits);
+    const auto x = unit_direction(parsed, axis_fields[2], {1,0,0}, count, limits);
+    if (!up || !x || std::abs(up->x)>kTolerance || std::abs(up->y)>kTolerance ||
+        std::abs(up->z-1.0)>kTolerance || std::abs(x->z)>kTolerance) return std::nullopt;
+    const auto origin_id = reference(axis_fields[0]);
+    require(origin_id.has_value());
+    const auto* origin = find_record(parsed, *origin_id);
+    require(origin && origin->type == "IFCCARTESIANPOINT");
+    const auto origin_fields = split_top_level(origin->args, count, limits);
+    require(origin_fields.size() == 1);
+    if (split_top_level(inner_list(origin_fields[0]), count, limits).size() != 3) return std::nullopt;
+    const double length = std::hypot(x->x, x->y);
+    const Vec2 unit_x{x->x/length, x->y/length};
+    RigidFrame result{point_record(*origin, count, limits), unit_x};
+    if (!bounded_point(result.origin)) return std::nullopt;
+    return result;
 }
 
 // Native fills accept only this bounded rigid Z-up subset. Parent rotations
@@ -2496,26 +2836,10 @@ std::optional<RigidFrame> rigid_placement(const ParsedStep& parsed, int id,
     const auto axis_id = reference(fields[1]);
     require(axis_id.has_value());
     const auto* axis = find_record(parsed, *axis_id);
-    if (!axis || axis->type != "IFCAXIS2PLACEMENT3D") return std::nullopt;
-    const auto axis_fields = split_top_level(axis->args, count, limits);
-    require(axis_fields.size() == 3);
-    // IFC4 AxisAndRefDirProvision requires both directions or neither.
-    if ((axis_fields[1] == "$") != (axis_fields[2] == "$")) return std::nullopt;
-    const auto up = unit_direction(parsed, axis_fields[1], {0,0,1}, count, limits);
-    const auto x = unit_direction(parsed, axis_fields[2], {1,0,0}, count, limits);
-    if (!up || !x || std::abs(up->x)>kTolerance || std::abs(up->y)>kTolerance ||
-        std::abs(up->z-1.0)>kTolerance || std::abs(x->z)>kTolerance) return std::nullopt;
-    const auto origin_id = reference(axis_fields[0]);
-    require(origin_id.has_value());
-    const auto* origin = find_record(parsed, *origin_id);
-    require(origin && origin->type == "IFCCARTESIANPOINT");
-    const auto origin_fields = split_top_level(origin->args, count, limits);
-    require(origin_fields.size() == 1);
-    if (split_top_level(inner_list(origin_fields[0]), count, limits).size() != 3) return std::nullopt;
-    const double length = std::hypot(x->x, x->y);
-    const Vec2 unit_x{x->x/length, x->y/length};
-    RigidFrame result{world_point(parent, point_record(*origin, count, limits)),
-        {parent.x.x*unit_x.x-parent.x.y*unit_x.y, parent.x.y*unit_x.x+parent.x.x*unit_x.y}};
+    if (!axis) return std::nullopt;
+    const auto local = rigid_axis_placement(parsed, *axis, count, limits);
+    if (!local) return std::nullopt;
+    const RigidFrame result = compose_frame(parent, *local);
     if (!bounded_point(result.origin)) return std::nullopt;
     return result;
 }
@@ -2604,11 +2928,21 @@ GeometryResult geometry_for(const ParsedStep& parsed, const StepRecord& product,
         const auto placement = reference(product_fields[5]);
         require(placement.has_value());
         std::set<int> placements;
-        const auto value = placement_translation(parsed, *placement, placements, result.rotated,
-                                                 argument_count, limits);
-        result.translation = {value.x, value.y};
-        result.elevation = value.z;
-        result.has_translation = true;
+        if (const auto frame = rigid_placement(parsed, *placement, placements, argument_count, limits)) {
+            result.frame = *frame;
+            result.translation = {frame->origin.x, frame->origin.y};
+            result.elevation = frame->origin.z;
+            result.has_translation = true;
+        } else {
+            placements.clear();
+            const auto value = placement_translation(parsed, *placement, placements, result.rotated,
+                                                     argument_count, limits);
+            result.frame = RigidFrame{value, {1.0, 0.0}};
+            result.translation = {value.x, value.y};
+            result.elevation = value.z;
+            result.has_translation = true;
+            if (!bounded_point(value)) result.reliable = false;
+        }
     }
     if (const auto shape = reference(product_fields[6])) pending.push(*shape);
     while (!pending.empty()) {
@@ -2654,19 +2988,49 @@ GeometryResult geometry_for(const ParsedStep& parsed, const StepRecord& product,
             }
         } else if (record->type == "IFCAXIS2PLACEMENT3D") {
             try {
-                const auto fields = split_top_level(record->args, argument_count, limits);
-                require(fields.size() == 3);
-                const auto location = reference(fields[0]);
-                if (location) {
-                    const auto point = find_record(parsed, *location);
-                    require(point && point->type == "IFCCARTESIANPOINT");
-                    const auto value = point_record(*point, argument_count, limits);
-                    result.translation.x += value.x;
-                    result.translation.y += value.y;
-                    result.elevation += value.z;
-                    result.has_translation = true;
+                if (!result.rotated) {
+                    if (const auto local = rigid_axis_placement(parsed, *record, argument_count, limits)) {
+                        const auto composed = compose_frame(result.frame, *local);
+                        if (bounded_point(composed.origin)) {
+                            result.frame = composed;
+                            result.translation = {composed.origin.x, composed.origin.y};
+                            result.elevation = composed.origin.z;
+                            result.has_translation = true;
+                        } else {
+                            result.reliable = false;
+                            result.rotated = true;
+                        }
+                    } else {
+                        const auto fields = split_top_level(record->args, argument_count, limits);
+                        require(fields.size() == 3);
+                        const auto location = reference(fields[0]);
+                        if (location) {
+                            const auto point = find_record(parsed, *location);
+                            require(point && point->type == "IFCCARTESIANPOINT");
+                            const auto value = point_record(*point, argument_count, limits);
+                            const auto composed = compose_frame(result.frame, RigidFrame{value, {1.0, 0.0}});
+                            result.frame = composed;
+                            result.translation = {composed.origin.x, composed.origin.y};
+                            result.elevation = composed.origin.z;
+                            result.has_translation = true;
+                        }
+                        if (fields[1] != "$" || fields[2] != "$") result.rotated = true;
+                    }
+                } else {
+                    const auto fields = split_top_level(record->args, argument_count, limits);
+                    require(fields.size() == 3);
+                    const auto location = reference(fields[0]);
+                    if (location) {
+                        const auto point = find_record(parsed, *location);
+                        require(point && point->type == "IFCCARTESIANPOINT");
+                        const auto value = point_record(*point, argument_count, limits);
+                        result.translation.x += value.x;
+                        result.translation.y += value.y;
+                        result.elevation += value.z;
+                        result.has_translation = true;
+                    }
+                    if (fields[1] != "$" || fields[2] != "$") result.rotated = true;
                 }
-                if (fields[1] != "$" || fields[2] != "$") result.rotated = true;
             } catch (...) {
                 result.reliable = false;
                 add_diagnostic(diagnostics, "#" + std::to_string(record->id), record->type,
@@ -2703,10 +3067,17 @@ GeometryResult geometry_for(const ParsedStep& parsed, const StepRecord& product,
                        "geometry_semantics_not_reconstructed");
     if (result.boundary && result.has_translation) {
         for (auto& segment : *result.boundary) {
-            segment.start.x += result.translation.x;
-            segment.start.y += result.translation.y;
-            segment.end.x += result.translation.x;
-            segment.end.y += result.translation.y;
+            if (!result.rotated) {
+                const auto start = world_point(result.frame, {segment.start.x, segment.start.y, 0.0});
+                const auto end = world_point(result.frame, {segment.end.x, segment.end.y, 0.0});
+                segment.start = {start.x, start.y};
+                segment.end = {end.x, end.y};
+            } else {
+                segment.start.x += result.translation.x;
+                segment.start.y += result.translation.y;
+                segment.end.x += result.translation.x;
+                segment.end.y += result.translation.y;
+            }
         }
     }
     return result;
@@ -2717,6 +3088,7 @@ bool is_product(std::string_view type) {
            type == "IFCROOF" || type == "IFCSPACE" || type == "IFCDOOR" ||
            type == "IFCWINDOW" || type == "IFCOPENINGELEMENT" || type == "IFCSTAIR" ||
            type == "IFCSTAIRFLIGHT" || type == "IFCRAILING" ||
+           type == "IFCCOLUMN" || type == "IFCBEAM" ||
            type == "IFCBUILDINGELEMENTPROXY" || type == "IFCBUILDINGELEMENTPART" ||
            type == "IFCELEMENTASSEMBLY" || type == "IFCGEOGRAPHICELEMENT";
 }
@@ -2818,14 +3190,6 @@ std::map<int, Json> vertex_properties(const ParsedStep& parsed, std::size_t& cou
     return result;
 }
 
-std::optional<double> positive_property(const Json& metadata, const char* key) {
-    const auto found = metadata.find(key);
-    if (found == metadata.end() || !found->is_number()) return std::nullopt;
-    const auto value = found->get<double>();
-    if (!std::isfinite(value) || value <= kTolerance || value > 1e12) return std::nullopt;
-    return value;
-}
-
 std::optional<Segment> reconstructed_wall_axis(const GeometryResult& geometry, const Json& metadata) {
     if (!geometry.boundary) return std::nullopt;
     // Keep compatibility with the older axis-only exchange subset.
@@ -2838,10 +3202,17 @@ std::optional<Segment> reconstructed_wall_axis(const GeometryResult& geometry, c
     auto axis = read_segment(metadata.at("baseline"));
     if (!axis || std::abs(axis->sweep_radians) > kTolerance ||
         same_point(axis->start, axis->end)) return std::nullopt;
-    // Native payload coordinates are product-local. Apply only the placement
-    // translation accepted by the geometry decoder, then check all corners.
-    axis->start.x += geometry.translation.x; axis->end.x += geometry.translation.x;
-    axis->start.y += geometry.translation.y; axis->end.y += geometry.translation.y;
+    // Native payload coordinates are product-local. Apply the rigid placement
+    // accepted by the geometry decoder, then check all corners.
+    if (!geometry.rotated) {
+        const auto start = world_point(geometry.frame, {axis->start.x, axis->start.y, 0.0});
+        const auto end = world_point(geometry.frame, {axis->end.x, axis->end.y, 0.0});
+        axis->start = {start.x, start.y};
+        axis->end = {end.x, end.y};
+    } else {
+        axis->start.x += geometry.translation.x; axis->end.x += geometry.translation.x;
+        axis->start.y += geometry.translation.y; axis->end.y += geometry.translation.y;
+    }
     const auto length = std::hypot(axis->end.x - axis->start.x, axis->end.y - axis->start.y);
     const Vec2 n{-(axis->end.y - axis->start.y) / length * *thickness / 2,
                  (axis->end.x - axis->start.x) / length * *thickness / 2};
@@ -4537,6 +4908,8 @@ IfcProjectImportResult import_project_ifc(std::string_view bytes,
             else if (record.type == "IFCSLAB") classification = "ifc_slab";
             else if (record.type == "IFCROOF") classification = "ifc_roof";
             else if (record.type == "IFCSPACE") classification = "ifc_space";
+            else if (record.type == "IFCCOLUMN") classification = "ifc_column";
+            else if (record.type == "IFCBEAM") classification = "ifc_beam";
             else if (record.type == "IFCDOOR" || record.type == "IFCWINDOW" ||
                      record.type == "IFCOPENINGELEMENT") classification = "ifc_opening";
             else if (record.type == "IFCBUILDINGELEMENTPROXY" && description.rfind("boundary:", 0) == 0)
@@ -4623,6 +4996,132 @@ IfcProjectImportResult import_project_ifc(std::string_view bytes,
                 } else {
                     add_diagnostic(result.diagnostics, "#" + std::to_string(record.id), record.type,
                                    "slab_kind_not_reconstructed");
+                }
+            } else if (supported_units && !geometry.rotated && geometry.reliable &&
+                       classification == "ifc_column" && geometry.depth && metadata.is_object()) {
+                const auto read_vec3_meta = [&](const char* key) -> std::optional<Point3> {
+                    const auto found = metadata.find(key);
+                    if (found == metadata.end() || !found->is_array() || found->size() != 3 ||
+                        !(*found)[0].is_number() || !(*found)[1].is_number() || !(*found)[2].is_number())
+                        return std::nullopt;
+                    const Point3 value{(*found)[0].get<double>(), (*found)[1].get<double>(), (*found)[2].get<double>()};
+                    return bounded_point(value) ? std::optional<Point3>(value) : std::nullopt;
+                };
+                const auto form = metadata.value("form", std::string{});
+                const auto base = read_vec3_meta("base_center_m");
+                const auto height = positive_property(metadata, "height_m");
+                const double local_rot = metadata.contains("rotation_rad") && metadata.at("rotation_rad").is_number()
+                    ? metadata.at("rotation_rad").get<double>() : 0.0;
+                const double frame_yaw = std::atan2(geometry.frame.x.y, geometry.frame.x.x);
+                if (base && height && std::isfinite(local_rot) &&
+                    std::abs(*height - *geometry.depth) <= kTolerance) {
+                    const Point3 world_base = world_point(geometry.frame, {base->x, base->y, 0.0});
+                    const double rotation = local_rot + frame_yaw;
+                    bool matched = false;
+                    Json column_props = Json::object();
+                    column_props["version"] = 1;
+                    column_props["form"] = form;
+                    column_props["base_center_m"] = {world_base.x, world_base.y, geometry.elevation};
+                    column_props["height_m"] = *height;
+                    column_props["rotation_rad"] = rotation;
+                    if (form == "rectangular_column" && geometry.boundary->size() == 4) {
+                        const auto width = positive_property(metadata, "width_m");
+                        const auto col_depth = positive_property(metadata, "depth_m");
+                        if (width && col_depth) {
+                            const double cos_r = std::cos(rotation);
+                            const double sin_r = std::sin(rotation);
+                            const double hw = *width * 0.5;
+                            const double hd = *col_depth * 0.5;
+                            const auto corner = [&](double lx, double ly) {
+                                return Vec2{world_base.x + cos_r * lx - sin_r * ly,
+                                            world_base.y + sin_r * lx + cos_r * ly};
+                            };
+                            const Vec2 corners[4] = {corner(-hw, -hd), corner(hw, -hd), corner(hw, hd), corner(-hw, hd)};
+                            matched = true;
+                            for (std::size_t i = 0; i < 4; ++i) {
+                                if (!same_point((*geometry.boundary)[i].start, corners[i]) ||
+                                    !same_point((*geometry.boundary)[i].end, corners[(i + 1) % 4])) {
+                                    matched = false;
+                                    break;
+                                }
+                            }
+                            if (matched) {
+                                column_props["width_m"] = *width;
+                                column_props["depth_m"] = *col_depth;
+                            }
+                        }
+                    } else if (form == "circular_column" && geometry.boundary->size() >= 12) {
+                        const auto radius = positive_property(metadata, "radius_m");
+                        if (radius) {
+                            matched = true;
+                            for (const auto& segment : *geometry.boundary) {
+                                const double dist = std::hypot(segment.start.x - world_base.x,
+                                                               segment.start.y - world_base.y);
+                                if (std::abs(dist - *radius) > 1e-4) {
+                                    matched = false;
+                                    break;
+                                }
+                            }
+                            if (matched) column_props["radius_m"] = *radius;
+                        }
+                    }
+                    if (matched) {
+                        entity_type = "column";
+                        properties = std::move(column_props);
+                    }
+                }
+            } else if (supported_units && !geometry.rotated && geometry.reliable &&
+                       classification == "ifc_beam" && geometry.depth && metadata.is_object() &&
+                       metadata.value("form", std::string{}) == "straight_beam" &&
+                       geometry.boundary->size() == 4) {
+                const auto read_vec3_meta = [&](const char* key) -> std::optional<Point3> {
+                    const auto found = metadata.find(key);
+                    if (found == metadata.end() || !found->is_array() || found->size() != 3 ||
+                        !(*found)[0].is_number() || !(*found)[1].is_number() || !(*found)[2].is_number())
+                        return std::nullopt;
+                    const Point3 value{(*found)[0].get<double>(), (*found)[1].get<double>(), (*found)[2].get<double>()};
+                    return bounded_point(value) ? std::optional<Point3>(value) : std::nullopt;
+                };
+                const auto start = read_vec3_meta("start_m");
+                const auto end = read_vec3_meta("end_m");
+                const auto up = read_vec3_meta("up_dir");
+                const auto width = positive_property(metadata, "width_m");
+                const auto beam_depth = positive_property(metadata, "depth_m");
+                if (start && end && up && width && beam_depth &&
+                    std::abs(*beam_depth - *geometry.depth) <= kTolerance &&
+                    std::abs(start->z - end->z) <= kTolerance) {
+                    const Point3 ws = world_point(geometry.frame, {start->x, start->y, 0.0});
+                    const Point3 we = world_point(geometry.frame, {end->x, end->y, 0.0});
+                    const double length = std::hypot(we.x - ws.x, we.y - ws.y);
+                    if (length > kTolerance) {
+                        const Vec2 normal{-(we.y - ws.y) / length * (*width * 0.5),
+                                          (we.x - ws.x) / length * (*width * 0.5)};
+                        const Vec2 corners[4] = {{ws.x - normal.x, ws.y - normal.y},
+                                                 {we.x - normal.x, we.y - normal.y},
+                                                 {we.x + normal.x, we.y + normal.y},
+                                                 {ws.x + normal.x, ws.y + normal.y}};
+                        bool matched = true;
+                        for (std::size_t i = 0; i < 4; ++i) {
+                            if (!same_point((*geometry.boundary)[i].start, corners[i]) ||
+                                !same_point((*geometry.boundary)[i].end, corners[(i + 1) % 4])) {
+                                matched = false;
+                                break;
+                            }
+                        }
+                        if (matched) {
+                            const double center_z = geometry.elevation + *beam_depth * 0.5;
+                            entity_type = "beam";
+                            properties = Json{
+                                {"version", 1},
+                                {"form", "straight_beam"},
+                                {"start_m", {ws.x, ws.y, center_z}},
+                                {"end_m", {we.x, we.y, center_z}},
+                                {"up_dir", {up->x, up->y, up->z}},
+                                {"width_m", *width},
+                                {"depth_m", *beam_depth}
+                            };
+                        }
+                    }
                 }
             }
             const auto id = "ifc-" + std::to_string(record.id);

@@ -311,11 +311,7 @@ std::optional<PhaseStairReplacementRequest> classify(const Entities& actual, con
     return result;
 }
 bool supported_catalog(const Json& raw) {
-    const auto schema = field(raw, "schema");
-    if (!schema || !schema->is_string()) return false;
-    for (int version = 1; version <= 8; ++version)
-        if (*schema == "sketch.assemblies.v" + std::to_string(version)) return true;
-    return false;
+    return has_supported_assembly_schema(raw);
 }
 void catalog_bounds(const Json& raw, std::size_t& inventory) {
     for (const auto* name : {"materials", "types", "instances"}) {

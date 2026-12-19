@@ -377,6 +377,87 @@ def normalize_dxf(data: bytes) -> dict:
             if entity.has_xdata(NATIVE_DXF_APPID):
                 poly.set_xdata(NATIVE_DXF_APPID, entity.get_xdata(NATIVE_DXF_APPID))
             writer.entity(poly)
+        elif kind == "MTEXT":
+            extrusion = tuple(entity.dxf.get("extrusion", (0, 0, 1)))
+            insert = entity.dxf.get("insert", None)
+            char_height = float(entity.dxf.get("char_height", 2.5))
+            rotation = float(entity.get_rotation())
+            if (extrusion != (0, 0, 1) or insert is None or
+                    not math.isfinite(insert.x) or not math.isfinite(insert.y) or
+                    not math.isfinite(insert.z) or abs(insert.z) > 1e-9 or
+                    not math.isfinite(char_height) or char_height <= 0 or
+                    not math.isfinite(rotation)):
+                diagnostics.append(_diagnostic(source_id, kind, "dxf_geometry_not_mapped"))
+                return
+            raw_text = entity.text or ""
+            plain = entity.plain_text()
+            if any(ord(c) > 127 for c in plain):
+                diagnostics.append(_diagnostic(source_id, kind, "dxf_string_encoding_not_mapped"))
+            normalized_text = " ".join(
+                "".join(" " if ord(c) < 32 or ord(c) == 127 else c for c in plain).split()
+            )
+            if not normalized_text:
+                diagnostics.append(_diagnostic(source_id, kind, "dxf_geometry_not_mapped"))
+                return
+            attachment = int(entity.dxf.get("attachment_point", 1))
+            if attachment < 1 or attachment > 9:
+                attachment = 1
+            row = (attachment - 1) // 3
+            col = (attachment - 1) % 3
+            approx_width = len(normalized_text) * char_height * 0.6
+            dx_local = 0.0 if col == 0 else (-0.5 * approx_width if col == 1 else -approx_width)
+            dy_local = -char_height if row == 0 else (-0.5 * char_height if row == 1 else 0.0)
+            rad = math.radians(rotation)
+            cos_r, sin_r = math.cos(rad), math.sin(rad)
+            adj_x = insert.x + dx_local * cos_r - dy_local * sin_r
+            adj_y = insert.y + dx_local * sin_r + dy_local * cos_r
+            text_entity = ezdxf.entities.Text.new(dxfattribs={
+                "layer": layer,
+                "text": normalized_text,
+                "insert": (adj_x, adj_y, 0.0),
+                "height": char_height,
+                "rotation": rotation,
+            })
+            for name in ("color", "linetype", "lineweight", "true_color", "transparency"):
+                if entity.dxf.hasattr(name):
+                    text_entity.dxf.set(name, entity.dxf.get(name))
+            if raw_text != normalized_text or attachment != 7:
+                diagnostics.append(_diagnostic(source_id, kind, "dxf_mtext_simplified"))
+            writer.entity(text_entity)
+        elif kind == "SPLINE":
+            control_points = [tuple(point) for point in entity.control_points]
+            fit_points = [tuple(point) for point in entity.fit_points]
+            sample_points = control_points + fit_points
+            if (len(sample_points) < 2 or
+                    any(not all(math.isfinite(coord) for coord in point) or abs(point[2]) > 1e-9
+                        for point in sample_points)):
+                diagnostics.append(_diagnostic(source_id, kind, "dxf_geometry_not_mapped"))
+                return
+            xs = [point[0] for point in sample_points]
+            ys = [point[1] for point in sample_points]
+            span = max(max(xs) - min(xs), max(ys) - min(ys), 1.0)
+            tolerance = max(0.01, span * 1e-4)
+            try:
+                flattened = list(entity.flattening(distance=tolerance, segments=8))
+            except Exception:
+                diagnostics.append(_diagnostic(source_id, kind, "dxf_geometry_not_mapped"))
+                return
+            if (len(flattened) < 2 or len(flattened) > 2048 or
+                    any(not math.isfinite(point.x) or not math.isfinite(point.y) or
+                        not math.isfinite(point.z) or abs(point.z) > 1e-6
+                        for point in flattened)):
+                diagnostics.append(_diagnostic(source_id, kind, "dxf_geometry_not_mapped"))
+                return
+            poly = ezdxf.entities.LWPolyline.new(dxfattribs={
+                "layer": layer,
+                "flags": 1 if entity.closed else 0,
+            })
+            poly.set_points([(point.x, point.y) for point in flattened], format="xy")
+            for name in ("color", "linetype", "lineweight", "true_color", "transparency"):
+                if entity.dxf.hasattr(name):
+                    poly.dxf.set(name, entity.dxf.get(name))
+            diagnostics.append(_diagnostic(source_id, kind, "dxf_curve_approximated"))
+            writer.entity(poly)
         elif kind in mapped:
             if copied_dimension_picture:
                 diagnostics.append(_diagnostic(source_id, kind,

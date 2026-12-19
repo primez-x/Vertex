@@ -160,11 +160,7 @@ void diagnostic(StairDemolitionRetirementPlan& plan, const std::string& id, cons
         plan.diagnostics.push_back(std::move(item));
 }
 bool supported_catalog(const Json& raw) {
-    const auto schema = field(raw, "schema");
-    if (!schema || !schema->is_string()) return false;
-    for (int version = 1; version <= 8; ++version)
-        if (*schema == "sketch.assemblies.v" + std::to_string(version)) return true;
-    return false;
+    return has_supported_assembly_schema(raw);
 }
 void catalog_bounds(const Json& model, std::size_t& inventory) {
     for (const auto* key : {"materials", "types", "instances"}) {

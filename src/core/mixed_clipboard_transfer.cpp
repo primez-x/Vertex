@@ -1,6 +1,7 @@
 #include "sketch/mixed_clipboard_transfer.hpp"
 
 #include "sketch/assembly_component_clipboard.hpp"
+#include "sketch/assembly_model.hpp"
 #include "sketch/roof_entity_codec.hpp"
 
 #include <algorithm>
@@ -218,14 +219,7 @@ bool material_projection(const Envelope& pool, const Envelope& original) {
     const auto& projected = pool.properties.at("model");
     const auto& source = original.properties.at("model");
     if (!same_fields_except(projected, source, {"schema", "materials", "types", "instances"})) return false;
-    const auto dialect = [](const Json& model) {
-        if (!model.contains("schema") || !model.at("schema").is_string()) return false;
-        const auto& schema = model.at("schema").get_ref<const std::string&>();
-        constexpr std::string_view prefix="sketch.assemblies.v";
-        return schema.size() == prefix.size()+1 && schema.starts_with(prefix) &&
-            schema.back() >= '1' && schema.back() <= '7';
-    };
-    if (!dialect(projected) || !dialect(source)) return false;
+    if (!has_supported_assembly_schema(projected) || !has_supported_assembly_schema(source)) return false;
     for (const auto* collection : {"types", "instances"})
         if (!projected.contains(collection) || !projected.at(collection).is_array() ||
             !projected.at(collection).empty() || !source.contains(collection) ||
