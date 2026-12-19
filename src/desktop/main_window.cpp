@@ -100,6 +100,8 @@
 #include "sketch/mixed_selection_edit.hpp"
 #include "sketch/mixed_selection_property_edit.hpp"
 #include "sketch/desktop/selection_properties_dialog.hpp"
+#include "area_exterior_styling.hpp"
+#include "bulk_presentation_dialog.hpp"
 #include "sketch/ordinary_selection_edit.hpp"
 #include "sketch/phase_removal_selection.hpp"
 #include "sketch/phase_selection_removal.hpp"
@@ -484,7 +486,9 @@ protected:
         if (event->type() != QEvent::KeyPress) return false;
         const auto* key = static_cast<QKeyEvent*>(event);
         if (key->isAutoRepeat() || (key->modifiers() & ~Qt::KeypadModifier) != Qt::NoModifier) return false;
-        if (key->key() != Qt::Key_W && key->key() != Qt::Key_A && key->key() != Qt::Key_L) return false;
+        if (key->key() != Qt::Key_W && key->key() != Qt::Key_A && key->key() != Qt::Key_L &&
+            key->key() != Qt::Key_V && key->key() != Qt::Key_G &&
+            key->key() != Qt::Key_F8 && key->key() != Qt::Key_R) return false;
         return m_handler && m_handler(key->key());
     }
 private:
@@ -667,6 +671,88 @@ void remap_clipboard_json(json& value,
             remap_clipboard_json(child, remap);
         }
     }
+}
+
+QString formatCleanNumber(double value, int max_decimals = 4) {
+    if (!std::isfinite(value)) return QStringLiteral("0");
+    if (std::abs(value) < 1e-12) value = 0.0;
+    const double factor = std::pow(10.0, max_decimals);
+    const double rounded = std::round(value * factor) / factor;
+    if (std::abs(rounded - value) <= 1e-12 * std::max(1.0, std::abs(value))) {
+        QString text = QString::number(rounded, 'f', max_decimals);
+        while (text.contains(QLatin1Char('.')) && text.endsWith(QLatin1Char('0'))) text.chop(1);
+        if (text.endsWith(QLatin1Char('.'))) text.chop(1);
+        if (text == QStringLiteral("-0")) text = QStringLiteral("0");
+        return text;
+    }
+    return QString::number(value, 'g', QLocale::FloatingPointShortest);
+}
+
+double parseLengthMetresOrBare(const QString& text, const char* error_message) {
+    const auto trimmed = text.trimmed();
+    bool ok = false;
+    const double bare = trimmed.toDouble(&ok);
+    if (ok && std::isfinite(bare)) return bare;
+    try {
+        const double parsed = parse_quantity(trimmed.toStdString(), Unit::metre).metres;
+        if (std::isfinite(parsed)) return parsed;
+    } catch (const std::exception&) {
+    }
+    throw std::invalid_argument(error_message);
+}
+
+double parseAngleRadiansOrDegrees(const QString& text, const char* error_message) {
+    auto trimmed = text.trimmed();
+    const auto lower = trimmed.toLower();
+    bool is_degrees = false;
+    if (trimmed.endsWith(QChar(0x00B0))) {
+        trimmed.chop(1);
+        is_degrees = true;
+    } else if (lower.endsWith(QStringLiteral("deg"))) {
+        trimmed.chop(3);
+        is_degrees = true;
+    } else if (lower.endsWith(QStringLiteral("rad"))) {
+        trimmed.chop(3);
+    }
+    bool ok = false;
+    const double value = trimmed.trimmed().toDouble(&ok);
+    if (!ok || !std::isfinite(value)) throw std::invalid_argument(error_message);
+    return is_degrees ? value * std::numbers::pi / 180.0 : value;
+}
+
+QWidget* makeColorSwatchRow(QWidget* parent, QLineEdit* edit,
+                            const QString& button_object_name,
+                            const QString& dialog_title) {
+    auto* row = new QWidget(parent);
+    auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(4);
+    edit->setParent(row);
+    auto* button = new QPushButton(QStringLiteral("Pick…"), row);
+    button->setObjectName(button_object_name);
+    button->setToolTip(dialog_title);
+    button->setMaximumWidth(56);
+    const auto sync_swatch = [button](const QString& hex) {
+        const QColor color(hex.trimmed());
+        if (color.isValid()) {
+            const auto ink = color.lightnessF() < 0.5 ? QStringLiteral("#ffffff") : QStringLiteral("#111111");
+            button->setStyleSheet(QStringLiteral("QPushButton { background: %1; color: %2; }")
+                                      .arg(color.name(), ink));
+        } else {
+            button->setStyleSheet(QString{});
+        }
+    };
+    QObject::connect(edit, &QLineEdit::textChanged, button, sync_swatch);
+    QObject::connect(button, &QPushButton::clicked, row, [edit, dialog_title] {
+        const QColor initial(edit->text().trimmed());
+        const QColor chosen = QColorDialog::getColor(initial.isValid() ? initial : QColor(Qt::black),
+                                                     edit, dialog_title);
+        if (chosen.isValid()) edit->setText(chosen.name());
+    });
+    sync_swatch(edit->text());
+    layout->addWidget(edit, 1);
+    layout->addWidget(button);
+    return row;
 }
 
 // Document identities are schema fields, not arbitrary strings. Unknown
@@ -4437,7 +4523,7 @@ EmbeddedAssemblyDrawingContexts explicit_embedded_drawing_contexts(const Assembl
         if (field==entity.properties.end()) continue;
         const auto& rows=field->at("rows");
         if (!rows.is_array() || rows.size()>4096-roots.size())
-            throw std::invalid_argument("Embedded drawing-context visibility roster exceeds its bound.");
+            throw std::invalid_argument("Embedded drawing visibility list exceeds the supported limit.");
         for (const auto& row:rows) {
             const auto& instance=row.at("instance_id").get_ref<const std::string&>();
             if (instance.size()>4096) throw std::invalid_argument("Embedded drawing-context identity exceeds its bound.");
@@ -6343,7 +6429,12 @@ class MainWindow::Impl {
     struct PendingAutosave;
     friend class MainWindow;
 
-    enum class DrawingMode { wall, measurement, measured_lines };
+    enum class DrawingMode { wall, measurement, measured_lines, select, rectangle };
+    struct QuickTransform {
+        double degrees{};
+        bool flip_horizontal{};
+        bool flip_vertical{};
+    };
 
     struct SourceEditAuthority;
     struct GeneratedLabelMoveCapture;
@@ -7519,7 +7610,7 @@ public:
                 value.inherit_appearance=false;
             value.style.stroke_color=chosen_color;value.style.bold=bold;value.style.italic=italic;value.visible=visible;
             const auto degrees=finite(rotation_degrees,"Rotation must be finite degrees.");
-            if (rotation_degrees.trimmed()!=QString::number(resolved.rotation_radians*180/std::numbers::pi,'g',12))
+            if (rotation_degrees.trimmed()!=formatCleanNumber(resolved.rotation_radians*180/std::numbers::pi))
                 value.plan_label_rotation_radians=degrees*std::numbers::pi/180;
             const auto result=writeWallDimensionPresentation(std::move(value),expected_revision);
             if(result) clearError();return result;
@@ -8176,7 +8267,33 @@ public:
     void showAreaAppearance() { showSelectedAppearance(false); }
     void showObjectAppearance() { showSelectedAppearance(true); }
 
+    void showBulkAppearance() {
+        try {
+            if (!m_document->is_editable()) throw std::invalid_argument("This document is read-only.");
+            if (m_selected_ids.size() < 2) {
+                const auto selected = selectedEntity();
+                if (selected && is_closed_boundary_entity(selected->type)) showSelectedAppearance(false);
+                else showSelectedAppearance(true);
+                return;
+            }
+            const auto context = captureModalContext();
+            const auto source = authoringSnapshot();
+            auto command = run_bulk_presentation_dialog(
+                source, m_selected_ids, m_object_appearance_defaults, desktop_symbol_catalog(),
+                [this](std::string_view prefix) { return new_id(prefix); }, owner);
+            if (!command) return;
+            if (!modalContextUnchanged(context)) throw std::invalid_argument(lastError().toStdString());
+            (void)Document::preview_command(source, Command{*command});
+            applyAuthoredCommand(Command{std::move(*command)});
+            clearError();
+            refresh();
+        } catch (const std::exception& error) {
+            setError(QStringLiteral("Drawing appearance: %1").arg(QString::fromUtf8(error.what())));
+        }
+    }
+
     void showSelectedAppearance(bool object) {
+        if (m_selected_ids.size() > 1) { showBulkAppearance(); return; }
         try {
             if (!m_document->is_editable()) throw std::invalid_argument("This document is read-only.");
             const auto selected = selectedEntity();
@@ -10000,7 +10117,7 @@ public:
             if (preview.accepted()) {
                 auto command = constraint_authoring_verified_command(source,preview,nullptr);
                 auto* proof = std::get_if<ApplyBoundaryConstraintChanges>(&command);
-                if (!proof) throw std::invalid_argument("The shared wall transform has no qualified rigid geometry proof.");
+                if (!proof) throw std::invalid_argument("The shared wall transform cannot preserve rigid geometry.");
                 const auto proposed = Document::preview_command(source,command);
                 for (const auto& entity : graph) {
                     if (entity.type != "wall" && entity.type != "measurement_linework") continue;
@@ -11585,7 +11702,7 @@ public:
             }
             if (original.extensions.contains("boundary_geometry_derivation")) {
                 if (construction)
-                    throw std::invalid_argument("Boundary has conflicting geometry provenance");
+                    throw std::invalid_argument("Boundary has conflicting geometry source records");
                 source_derivation = original.extensions.at("boundary_geometry_derivation");
                 // This qualified extension is remapped below. Keeping the old
                 // owner and child IDs in metadata would make the clone proof
@@ -12279,8 +12396,8 @@ public:
                     throw std::invalid_argument(std::string(label) + " must be a finite number");
                 return value;
             };
-            const auto cut = parse_finite(cut_depth_m, "Cut depth");
-            const auto far_depth = parse_finite(far_depth_m, "Far depth");
+            const auto cut = parseLengthMetresOrBare(cut_depth_m, "Cut depth must be a finite length");
+            const auto far_depth = parseLengthMetresOrBare(far_depth_m, "Far depth must be a finite length");
             const auto cut_line = parse_finite(cut_line_mm, "Cut line width");
             const auto projection_line = parse_finite(projection_line_mm, "Projection line width");
             const auto hatch_scale_value = parse_finite(hatch_scale, "Hatch scale");
@@ -12397,12 +12514,15 @@ public:
             action->setChecked(static_cast<int>(mode) == index);
             if (m_drawing_mode_combo) action->setEnabled(m_drawing_mode_combo->isEnabled());
         }
+        const bool select_marquee = m_creation_mode == DrawingMode::select;
+        if (m_measurementCanvas) m_measurementCanvas->setPlainLeftDragMarquee(select_marquee);
+        if (m_architecturalCanvas) m_architecturalCanvas->setPlainLeftDragMarquee(select_marquee);
     }
 
     bool setDrawingMode(DrawingMode mode) {
         cancelAreaClass();
-        if (m_linework_drawing || m_boundary_session || m_pending_wall_start || !m_pending_opening_kind.isEmpty() ||
-            !m_pending_symbol_id.isEmpty()) {
+        if (m_linework_drawing || m_boundary_session || m_pending_wall_start || m_pending_rectangle_start ||
+            !m_pending_opening_kind.isEmpty() || !m_pending_symbol_id.isEmpty()) {
             setError(QStringLiteral("Finish or cancel the active drawing before changing modes."));
             syncDrawingModeControls();
             return false;
@@ -12566,6 +12686,11 @@ public:
             QWidget#canvasStatusControls QComboBox { font-size: 11px; border-radius: 4px;
                 padding: 0 18px 0 6px; min-height: 18px; max-height: 18px; }
             QWidget#canvasStatusControls QComboBox::drop-down { width: 16px; }
+            QWidget#nativeViewBar { background: $frame; border-bottom: 1px solid $border; }
+            QWidget#nativeViewBar QToolButton { background: transparent; border: 1px solid transparent; border-radius: 4px;
+                padding: 1px 6px; min-height: 20px; max-height: 20px; font-size: 11px; }
+            QWidget#nativeViewBar QToolButton:hover { background: $hover; color: $hoverText; border-color: $hover; }
+            QWidget#nativeViewBar QToolButton:checked { background: $accent; color: $onAccent; border-color: $accent; }
             QPushButton:hover, QToolButton:hover { background: $hover; color: $hoverText; }
             QPushButton:default:hover { background: $accent; color: $onAccent; }
             QPushButton:pressed, QPushButton:checked, QToolButton:pressed, QToolButton:checked {
@@ -14144,7 +14269,7 @@ public:
         dialog.exec(); return true;
     }
 
-    void showArchitecturalObjectTransformEditor() {
+    void showArchitecturalObjectTransformEditor(std::optional<QuickTransform> quick = std::nullopt) {
         if (mixedSemanticSelection()) { showMixedSelectionTransformEditor(); return; }
         if (!m_selected_roof_openings.empty()) { showRoofOpeningQuickProperties(); return; }
         const auto context = captureModalContext();
@@ -14366,7 +14491,7 @@ public:
                     require_qualified_embedded_assembly_copy_source_current(authoringSnapshot(),candidate_catalog_copy->preparation);
                     const Command command{qualified_embedded_assembly_copy_command(candidate_catalog_copy->preparation)};
                     if (!clone->isChecked() || command_to_json(command).dump()!=command_to_json(candidate_command->first).dump())
-                        throw std::invalid_argument("The component Copy differs from its source-bound preview.");
+                        throw std::invalid_argument("The component copy no longer matches the preview.");
                     if (!applyAuthoredCommand(command)) return;
                     const auto redirects=catalogLocalAssemblyCopyRedirects(*candidate_catalog_copy,authoringSnapshot().entities());
                     m_selected_id=id_from(redirects.at(context.selected_id.toStdString())); m_selected_ids={m_selected_id};
@@ -14416,6 +14541,26 @@ public:
             }
         });
         QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        if (quick) {
+            {
+                const QSignalBlocker rot_block(rotation);
+                const QSignalBlocker fh_block(flip_horizontal);
+                const QSignalBlocker fv_block(flip_vertical);
+                rotation->setText(QString::number(quick->degrees, 'g', 12));
+                if (flip_horizontal->isEnabled()) flip_horizontal->setChecked(quick->flip_horizontal);
+                if (flip_vertical->isEnabled()) flip_vertical->setChecked(quick->flip_vertical);
+            }
+            update_preview();
+            if (apply->isEnabled()) {
+                apply->click();
+                if (dialog.result() != QDialog::Accepted && !status->text().isEmpty()) {
+                    setError(status->text());
+                }
+            } else if (!status->text().isEmpty()) {
+                setError(status->text());
+            }
+            return;
+        }
         update_preview();
         QTimer source_guard(&dialog);
         source_guard.setInterval(100);
@@ -14435,7 +14580,7 @@ public:
         dialog.exec();
     }
 
-    void showBoundaryTransformEditor() {
+    void showBoundaryTransformEditor(std::optional<QuickTransform> quick = std::nullopt) {
         if (mixedSemanticSelection()) { showMixedSelectionTransformEditor(); return; }
         if (!m_selected_roof_openings.empty()) { showRoofOpeningQuickProperties(); return; }
         const auto selection = m_selected_ids;
@@ -14486,7 +14631,7 @@ public:
                         })!=1)
                         throw std::invalid_argument("A selected profile inside an assembly could not be identified.");
                 }
-                showArchitecturalObjectTransformEditor();
+                showArchitecturalObjectTransformEditor(quick);
                 return;
             }
         } catch (const std::exception& error) {
@@ -14497,7 +14642,7 @@ public:
             primary_assembly_alias;
         if (!group && original && (can_recognize_building_entity_type(original->type) ||
                          original->type == "slab" || original->type == "room" || original->type=="assembly_instance")) {
-            showArchitecturalObjectTransformEditor();
+            showArchitecturalObjectTransformEditor(quick);
             return;
         }
         const auto context = captureModalContext();
@@ -15028,7 +15173,7 @@ public:
                         // the exclusive request-only command.
                         for (const auto& id:selection)
                             if (!candidate_copy_ids.contains(id.toStdString()))
-                                throw std::invalid_argument("The component Copy cannot retain the complete selected cohort.");
+                                throw std::invalid_argument("The component copy cannot keep every selected item.");
                         const auto primary=candidate_copy_ids.at(primary_render_id.toStdString());
                         const Command command{qualified_embedded_assembly_copy_command(copied.preparation)};
                         candidate_catalog_copy=std::move(copied);
@@ -16071,7 +16216,7 @@ public:
                         if (!clone->isChecked() || preview_debounce.isActive() ||
                             command_to_json(command).dump()!=command_to_json(candidate_command->first).dump() ||
                             candidate_copy_ids.at(primary_render_id.toStdString())!=candidate_command->second)
-                            throw std::invalid_argument("The component Copy differs from its complete source-bound preview.");
+                            throw std::invalid_argument("The component copy no longer matches the complete preview.");
                         if (!applyAuthoredCommand(command)) return;
                         const auto redirects=catalogLocalAssemblyCopyRedirects(*candidate_catalog_copy,authoringSnapshot().entities());
                         QStringList copied_selection;
@@ -16260,6 +16405,34 @@ public:
                 buttons->button(QDialogButtonBox::Apply)->setEnabled(false);
             }
         });
+        if (quick) {
+            if (!supported_selection) {
+                setError(selection_diagnostic.isEmpty()
+                    ? QStringLiteral("Select objects before rotating or mirroring.")
+                    : selection_diagnostic);
+                return;
+            }
+            {
+                const QSignalBlocker rot_block(rotation);
+                const QSignalBlocker fh_block(flip_horizontal);
+                const QSignalBlocker fv_block(flip_vertical);
+                rotation->setText(QString::number(quick->degrees, 'g', 12));
+                flip_horizontal->setChecked(quick->flip_horizontal);
+                flip_vertical->setChecked(quick->flip_vertical);
+            }
+            preview_debounce.stop();
+            update_preview();
+            auto* apply_button = buttons->button(QDialogButtonBox::Apply);
+            if (apply_button && apply_button->isEnabled()) {
+                apply_button->click();
+                if (dialog.result() != QDialog::Accepted && !status->text().isEmpty()) {
+                    setError(status->text());
+                }
+            } else if (!status->text().isEmpty()) {
+                setError(status->text());
+            }
+            return;
+        }
         source_guard.start();
         dialog.exec();
     }
@@ -16326,7 +16499,7 @@ public:
             const auto derived=derive_replacement_exterior_wall_measurement(source.entities(),entity,ids);
             const auto physical=std::find(derived.ordered_wall_ids.begin(),derived.ordered_wall_ids.end(),wall_id);
             if(physical==derived.ordered_wall_ids.end())
-                throw std::invalid_argument("The measured area has no analytical edge for this wall: "+id);
+                throw std::invalid_argument("The measured area has no matching edge for this wall: "+id);
             const auto& analytical=derived.boundary.at(static_cast<std::size_t>(physical-derived.ordered_wall_ids.begin()));
             const auto identified=decode_identified_boundary_entity(entity);
             std::string target;
@@ -16525,7 +16698,7 @@ public:
             const auto directed_pair=[&](const std::string& left,const std::string& right) {
                 const auto a=read_required_segment(source.entities().at(left).properties,"baseline");
                 const auto b=read_required_segment(source.entities().at(right).properties,"baseline");
-                if (!a || !b) throw std::invalid_argument("A selected wall has no analytical baseline.");
+                if (!a || !b) throw std::invalid_argument("A selected wall has no valid baseline.");
                 if (same_point(a->end,b->start)) return QStringList{id_from(left),id_from(right)};
                 if (same_point(b->end,a->start)) return QStringList{id_from(right),id_from(left)};
                 // Keep the connection selectable so its exact engine refusal
@@ -16551,7 +16724,7 @@ public:
                     id_from(read_string(b.properties,"name").value_or(b.id))),a.id,b.id);
             } else if (selected->type=="wall") {
                 const auto wall=read_required_segment(selected->properties,"baseline");
-                if (!wall) throw std::invalid_argument("The selected wall has no analytical baseline.");
+                if (!wall) throw std::invalid_argument("The selected wall has no valid baseline.");
                 for (const auto& [id,entity] : source.entities()) {
                     if (id==selected->id || entity.type!="wall") continue;
                     const auto neighbor=read_required_segment(entity.properties,"baseline");
@@ -18328,7 +18501,7 @@ public:
             auto* layout = new QVBoxLayout(&dialog);
             auto* help = new QLabel(
                 QStringLiteral("Move one declared reference and review the exact dependent geometry before committing. "
-                               "The preview uses the same analytical model as the document and never edits the project."),
+                               "The preview uses the same calculation rules as the document and never edits the project."),
                 &dialog);
             help->setWordWrap(true);
             help->setObjectName(QStringLiteral("roomRelationshipPropagationHelp"));
@@ -19087,7 +19260,7 @@ public:
             auto* columns = new QHBoxLayout;
 
             auto* level_panel = new QVBoxLayout;
-            level_panel->addWidget(new QLabel(QStringLiteral("Levels (metres)"), &dialog));
+            level_panel->addWidget(new QLabel(QStringLiteral("Levels"), &dialog));
             auto* levels = new QListWidget(&dialog);
             levels->setObjectName(QStringLiteral("verticalLevelList"));
             levels->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -19095,11 +19268,14 @@ public:
             auto* level_form = new QFormLayout;
             auto* level_id = new QLineEdit(&dialog);
             level_id->setObjectName(QStringLiteral("verticalLevelId"));
-            level_id->setPlaceholderText(QStringLiteral("Stable level ID"));
+            level_id->setPlaceholderText(QStringLiteral("Level name (e.g. Ground, Second)"));
             auto* level_elevation = new QLineEdit(&dialog);
             level_elevation->setObjectName(QStringLiteral("verticalLevelElevation"));
-            level_elevation->setPlaceholderText(QStringLiteral("Elevation in metres"));
-            level_form->addRow(QStringLiteral("ID"), level_id);
+            level_elevation->setPlaceholderText(m_metric_units
+                ? QStringLiteral("e.g. 3.0 m or 3000 mm")
+                : QStringLiteral("e.g. 9' 6\" or 3.0 m"));
+            level_elevation->setToolTip(QStringLiteral("Enter elevation with units (9' 6\", 3.0 m, 3000 mm) or bare metres."));
+            level_form->addRow(QStringLiteral("Name"), level_id);
             level_form->addRow(QStringLiteral("Elevation"), level_elevation);
             level_panel->addLayout(level_form);
             auto* level_buttons = new QHBoxLayout;
@@ -19184,6 +19360,9 @@ public:
 
             std::optional<VerticalLevelRecord> record;
             Revision record_revision{};
+            std::string loaded_level_id;
+            std::optional<double> loaded_level_elevation;
+            QString loaded_level_elevation_text;
             const auto populate = [&] {
                 const auto snapshot = authoringSnapshot();
                 record = decode_vertical_levels(snapshot);
@@ -19282,13 +19461,19 @@ public:
                 links->setCurrentItem(selected_link);
                 level_id->clear();
                 level_elevation->clear();
+                loaded_level_id.clear();
+                loaded_level_elevation.reset();
+                loaded_level_elevation_text.clear();
                 if (selected_level) {
                     const auto id = selected_level->data(Qt::UserRole).toString().toStdString();
                     const auto found = std::find_if(record->model.levels().begin(), record->model.levels().end(),
                         [&](const auto& candidate) { return candidate.id == id; });
                     if (found != record->model.levels().end()) {
                         level_id->setText(QString::fromStdString(found->id));
-                        level_elevation->setText(QString::number(found->elevation_m, 'g', 15));
+                        loaded_level_id = found->id;
+                        loaded_level_elevation = found->elevation_m;
+                        loaded_level_elevation_text = formatCleanNumber(found->elevation_m);
+                        level_elevation->setText(loaded_level_elevation_text);
                     }
                 }
                 link_id->clear();
@@ -19350,11 +19535,13 @@ public:
                     const auto current = current_record();
                     if (!current) return;
                     const auto id = level_id->text().trimmed().toStdString();
-                    if (id.empty()) throw std::invalid_argument("Enter a level ID.");
-                    bool ok = false;
-                    const auto elevation = level_elevation->text().trimmed().toDouble(&ok);
-                    if (!ok || !std::isfinite(elevation))
-                        throw std::invalid_argument("Elevation must be a finite number of metres.");
+                    if (id.empty()) throw std::invalid_argument("Enter a level name.");
+                    const auto elevation = (loaded_level_elevation && id == loaded_level_id &&
+                                            level_elevation->text().trimmed() == loaded_level_elevation_text)
+                        ? *loaded_level_elevation
+                        : parseLengthMetresOrBare(
+                              level_elevation->text(),
+                              "Elevation must be a finite length (for example 9' 6\" or 3.0 m).");
                     const auto found = std::find_if(current->model.levels().begin(), current->model.levels().end(),
                         [&](const auto& candidate) { return candidate.id == id; });
                     VerticalLevelGraph updated;
@@ -19551,11 +19738,14 @@ public:
             origin_y->setObjectName(QStringLiteral("referenceGridOriginY"));
             auto* rotation = new QLineEdit(&dialog);
             rotation->setObjectName(QStringLiteral("referenceGridRotation"));
-            rotation->setPlaceholderText(QStringLiteral("Radians"));
+            rotation->setPlaceholderText(QStringLiteral("e.g. 15° or 0.25 rad"));
+            rotation->setToolTip(QStringLiteral("Enter degrees with ° or deg (e.g. 15°), or bare radians."));
             auto* spacing_x = new QLineEdit(&dialog);
             spacing_x->setObjectName(QStringLiteral("referenceGridSpacingX"));
+            spacing_x->setPlaceholderText(m_metric_units ? QStringLiteral("e.g. 2 m") : QStringLiteral("e.g. 10' or 2 m"));
             auto* spacing_y = new QLineEdit(&dialog);
             spacing_y->setObjectName(QStringLiteral("referenceGridSpacingY"));
+            spacing_y->setPlaceholderText(m_metric_units ? QStringLiteral("e.g. 2 m") : QStringLiteral("e.g. 10' or 2 m"));
             auto* count_x = new QLineEdit(&dialog);
             count_x->setObjectName(QStringLiteral("referenceGridCountX"));
             auto* count_y = new QLineEdit(&dialog);
@@ -19569,11 +19759,11 @@ public:
             auto* visible = new QCheckBox(QStringLiteral("Visible on drawing canvases"), &dialog);
             visible->setObjectName(QStringLiteral("referenceGridVisible"));
             form->addRow(QStringLiteral("Name"), name);
-            form->addRow(QStringLiteral("Origin X (m)"), origin_x);
-            form->addRow(QStringLiteral("Origin Y (m)"), origin_y);
-            form->addRow(QStringLiteral("Rotation (rad)"), rotation);
-            form->addRow(QStringLiteral("Spacing X (m)"), spacing_x);
-            form->addRow(QStringLiteral("Spacing Y (m)"), spacing_y);
+            form->addRow(QStringLiteral("Origin X"), origin_x);
+            form->addRow(QStringLiteral("Origin Y"), origin_y);
+            form->addRow(QStringLiteral("Rotation"), rotation);
+            form->addRow(QStringLiteral("Spacing X"), spacing_x);
+            form->addRow(QStringLiteral("Spacing Y"), spacing_y);
             form->addRow(QStringLiteral("Lines each side · X"), count_x);
             form->addRow(QStringLiteral("Lines each side · Y"), count_y);
             form->addRow(QStringLiteral("Major every"), major_every);
@@ -19609,8 +19799,20 @@ public:
             QString selected_grid_id;
             bool creating = false;
             Revision record_revision{};
+            std::optional<ReferenceGridModel> loaded_model;
+            QString loaded_origin_x;
+            QString loaded_origin_y;
+            QString loaded_rotation;
+            QString loaded_spacing_x;
+            QString loaded_spacing_y;
 
             const auto set_defaults = [&] {
+                loaded_model.reset();
+                loaded_origin_x.clear();
+                loaded_origin_y.clear();
+                loaded_rotation.clear();
+                loaded_spacing_x.clear();
+                loaded_spacing_y.clear();
                 name->setText(QStringLiteral("Reference grid"));
                 origin_x->setText(QStringLiteral("0"));
                 origin_y->setText(QStringLiteral("0"));
@@ -19643,9 +19845,7 @@ public:
                     if (const auto found = entity.properties.find("name");
                         found != entity.properties.end() && found->is_string() &&
                         !found->get<std::string>().empty()) {
-                        label = QStringLiteral("%1  ·  %2")
-                                    .arg(QString::fromStdString(found->get<std::string>()),
-                                         QString::fromStdString(id));
+                        label = QString::fromStdString(found->get<std::string>());
                     }
                     auto* item = new QListWidgetItem(label, list);
                     item->setData(Qt::UserRole, QString::fromStdString(id));
@@ -19673,12 +19873,18 @@ public:
                             found->second.properties.at("model"));
                         const auto grid_name = found->second.properties.value(
                             "name", std::string{"Reference grid"});
+                        loaded_model = model;
+                        loaded_origin_x = formatCleanNumber(model.origin_m.x);
+                        loaded_origin_y = formatCleanNumber(model.origin_m.y);
+                        loaded_rotation = formatCleanNumber(model.rotation_radians);
+                        loaded_spacing_x = formatCleanNumber(model.spacing_x_m);
+                        loaded_spacing_y = formatCleanNumber(model.spacing_y_m);
                         name->setText(QString::fromStdString(grid_name));
-                        origin_x->setText(QString::number(model.origin_m.x, 'g', 15));
-                        origin_y->setText(QString::number(model.origin_m.y, 'g', 15));
-                        rotation->setText(QString::number(model.rotation_radians, 'g', 15));
-                        spacing_x->setText(QString::number(model.spacing_x_m, 'g', 15));
-                        spacing_y->setText(QString::number(model.spacing_y_m, 'g', 15));
+                        origin_x->setText(loaded_origin_x);
+                        origin_y->setText(loaded_origin_y);
+                        rotation->setText(loaded_rotation);
+                        spacing_x->setText(loaded_spacing_x);
+                        spacing_y->setText(loaded_spacing_y);
                         count_x->setText(QString::number(model.count_x));
                         count_y->setText(QString::number(model.count_y));
                         major_every->setText(QString::number(model.major_every));
@@ -19730,12 +19936,6 @@ public:
                 try {
                     const auto source = current_source();
                     if (!source) return;
-                    const auto parse_double = [](QLineEdit* edit, const char* label) {
-                        bool ok = false;
-                        const auto value = edit->text().trimmed().toDouble(&ok);
-                        if (!ok || !std::isfinite(value)) throw std::invalid_argument(label);
-                        return value;
-                    };
                     const auto parse_integer = [](QLineEdit* edit, const char* label) {
                         bool ok = false;
                         const auto value = edit->text().trimmed().toInt(&ok);
@@ -19747,11 +19947,23 @@ public:
                     if (grid_name.size() > 256 || grid_name.find('\0') != std::string::npos)
                         throw std::invalid_argument("Grid name is too long or contains a NUL byte.");
                     ReferenceGridModel model;
-                    model.origin_m = {parse_double(origin_x, "Origin X must be finite."),
-                                      parse_double(origin_y, "Origin Y must be finite.")};
-                    model.rotation_radians = parse_double(rotation, "Rotation must be finite.");
-                    model.spacing_x_m = parse_double(spacing_x, "X spacing must be finite.");
-                    model.spacing_y_m = parse_double(spacing_y, "Y spacing must be finite.");
+                    const auto unchanged_grid = !creating && loaded_model.has_value();
+                    model.origin_m = {
+                        (unchanged_grid && origin_x->text().trimmed() == loaded_origin_x)
+                            ? loaded_model->origin_m.x
+                            : parseLengthMetresOrBare(origin_x->text(), "Origin X must be a finite length."),
+                        (unchanged_grid && origin_y->text().trimmed() == loaded_origin_y)
+                            ? loaded_model->origin_m.y
+                            : parseLengthMetresOrBare(origin_y->text(), "Origin Y must be a finite length.")};
+                    model.rotation_radians = (unchanged_grid && rotation->text().trimmed() == loaded_rotation)
+                        ? loaded_model->rotation_radians
+                        : parseAngleRadiansOrDegrees(rotation->text(), "Rotation must be a finite angle.");
+                    model.spacing_x_m = (unchanged_grid && spacing_x->text().trimmed() == loaded_spacing_x)
+                        ? loaded_model->spacing_x_m
+                        : parseLengthMetresOrBare(spacing_x->text(), "X spacing must be a finite length.");
+                    model.spacing_y_m = (unchanged_grid && spacing_y->text().trimmed() == loaded_spacing_y)
+                        ? loaded_model->spacing_y_m
+                        : parseLengthMetresOrBare(spacing_y->text(), "Y spacing must be a finite length.");
                     model.count_x = parse_integer(count_x, "X line count must be an integer.");
                     model.count_y = parse_integer(count_y, "Y line count must be an integer.");
                     model.major_every = parse_integer(major_every, "Major interval must be an integer.");
@@ -20531,11 +20743,11 @@ public:
                               assembly_quantity_text(value), assembly_quantity_unit_label(value.unit));
                 if (found->placement) {
                     placement_host->setText(QString::fromStdString(found->placement->host_entity_id));
-                    placement_x->setText(QString::number(found->placement->translation_m.x, 'g', 12));
-                    placement_y->setText(QString::number(found->placement->translation_m.y, 'g', 12));
-                    placement_z->setText(QString::number(found->placement->translation_z_m, 'g', 12));
-                    placement_rotation->setText(QString::number(found->placement->rotation_radians, 'g', 12));
-                    placement_scale->setText(QString::number(found->placement->scale, 'g', 12));
+                    placement_x->setText(formatCleanNumber(found->placement->translation_m.x));
+                    placement_y->setText(formatCleanNumber(found->placement->translation_m.y));
+                    placement_z->setText(formatCleanNumber(found->placement->translation_z_m));
+                    placement_rotation->setText(formatCleanNumber(found->placement->rotation_radians));
+                    placement_scale->setText(formatCleanNumber(found->placement->scale));
                 }
                 if (type != record->model.types().end()) {
                     for (int index = 0; index < override_unit->count(); ++index) {
@@ -21039,7 +21251,7 @@ public:
                     auto replacement = *instance;
                     const auto previous = replacement.placement.value_or(AssemblyPlacement{});
                     const auto read_finite = [](QLineEdit* field, const char* label, double original) {
-                        if (field->text().trimmed() == QString::number(original, 'g', 12)) return original;
+                        if (field->text().trimmed() == formatCleanNumber(original)) return original;
                         bool ok = false;
                         const auto value = field->text().trimmed().toDouble(&ok);
                         if (!ok || !std::isfinite(value))
@@ -21398,13 +21610,14 @@ public:
                 }
                 if(content!=QString::fromStdString(label.content))label.content = replacement.toStdString();
                 label.placement.position = {x, y};
-                if(rotation_degrees.trimmed()!=QString::number(label.placement.rotation_radians*180.0/std::numbers::pi,'g',17))
+                if(rotation_degrees.trimmed()!=formatCleanNumber(label.placement.rotation_radians*180.0/std::numbers::pi))
                     label.placement.rotation_radians = rotation * std::numbers::pi / 180.0;
-                label.placement.scale = instance_scale;
+                if(scale.trimmed()!=formatCleanNumber(label.placement.scale))
+                    label.placement.scale = instance_scale;
                 label.visible = visible;
                 if (replacement_style) {
                     auto style = *replacement_style;
-                    if(text_height_mm.trimmed()==QString::number(label.style.text_height_metres*1000.0,'g',17))style.text_height_metres=label.style.text_height_metres;
+                    if(text_height_mm.trimmed()==formatCleanNumber(label.style.text_height_metres*1000.0))style.text_height_metres=label.style.text_height_metres;
                     style.stroke_width_metres = label.style.stroke_width_metres;
                     style.fill_pattern = label.style.fill_pattern;
                     style.fill_opacity=label.style.fill_opacity;style.line_pattern=label.style.line_pattern;
@@ -21418,9 +21631,10 @@ public:
                 for (auto& symbol : state.symbols) {
                     if (symbol.id != wanted) continue;
                     symbol.placement.position = {x, y};
-                    if(rotation_degrees.trimmed()!=QString::number(symbol.placement.rotation_radians*180.0/std::numbers::pi,'g',17))
+                    if(rotation_degrees.trimmed()!=formatCleanNumber(symbol.placement.rotation_radians*180.0/std::numbers::pi))
                         symbol.placement.rotation_radians = rotation * std::numbers::pi / 180.0;
-                    symbol.placement.scale = instance_scale;
+                    if(scale.trimmed()!=formatCleanNumber(symbol.placement.scale))
+                        symbol.placement.scale = instance_scale;
                     const auto definition = resolved_symbol_definition(symbol, desktop_symbol_catalog());
                     const auto physical_size = [&](const QString& expression) {
                         const auto value = parse_quantity(expression.toStdString(),
@@ -21429,14 +21643,14 @@ public:
                             throw std::invalid_argument("Component width and depth must be positive lengths.");
                         return value;
                     };
-                    if (width) symbol.width_scale = physical_size(*width) / (definition.width_metres * instance_scale);
-                    if (depth) symbol.depth_scale = physical_size(*depth) / (definition.depth_metres * instance_scale);
+                    if (width) symbol.width_scale = physical_size(*width) / (definition.width_metres * symbol.placement.scale);
+                    if (depth) symbol.depth_scale = physical_size(*depth) / (definition.depth_metres * symbol.placement.scale);
                     if (flip_horizontal) symbol.flip_horizontal = *flip_horizontal;
                     if (flip_vertical) symbol.flip_vertical = *flip_vertical;
                     symbol.visible = visible;
                     if (replacement_style) {
                         auto style = *replacement_style;
-                        if(text_height_mm.trimmed()==QString::number(symbol.style.text_height_metres*1000.0,'g',17))style.text_height_metres=symbol.style.text_height_metres;
+                        if(text_height_mm.trimmed()==formatCleanNumber(symbol.style.text_height_metres*1000.0))style.text_height_metres=symbol.style.text_height_metres;
                         style.stroke_width_metres = symbol.style.stroke_width_metres;
                         style.fill_pattern = symbol.style.fill_pattern;
                         style.fill_opacity=symbol.style.fill_opacity;style.line_pattern=symbol.style.line_pattern;
@@ -21806,8 +22020,8 @@ public:
                 if (!ok || !std::isfinite(value)) throw std::invalid_argument(message);
                 return value;
             };
-            const auto x = parse_finite(x_metres, "Reference X must be finite metres.");
-            const auto y = parse_finite(y_metres, "Reference Y must be finite metres.");
+            const auto x = parseLengthMetresOrBare(x_metres, "Reference X must be a finite length.");
+            const auto y = parseLengthMetresOrBare(y_metres, "Reference Y must be a finite length.");
             const auto calibration = parse_finite(
                 metres_per_source_unit, "Reference calibration must be finite.");
             const auto transform_scale = parse_finite(scale, "Reference scale must be finite.");
@@ -21822,11 +22036,31 @@ public:
                 throw std::invalid_argument("Reference image was not found.");
             }
             auto updated = found->second;
-            updated.properties["position_m"] = json::array({x, y});
-            updated.properties["metres_per_source_unit"] = calibration;
-            updated.properties["scale"] = transform_scale;
-            updated.properties["rotation_degrees"] = rotation;
-            updated.properties["intensity"] = alpha;
+            const auto existing_position = read_point(
+                updated.properties.contains("position_m")
+                    ? updated.properties.at("position_m") : json{});
+            const double existing_x = existing_position ? existing_position->x : 0.0;
+            const double existing_y = existing_position ? existing_position->y : 0.0;
+            const double existing_calibration = read_number(updated.properties, "metres_per_source_unit", 0.01);
+            const double existing_scale = read_number(updated.properties, "scale", 1.0);
+            const double existing_rotation = read_number(updated.properties, "rotation_degrees", 0.0);
+            const double existing_intensity = read_number(updated.properties, "intensity", 1.0);
+            const double final_x = x_metres.trimmed() == formatCleanNumber(existing_x) ? existing_x : x;
+            const double final_y = y_metres.trimmed() == formatCleanNumber(existing_y) ? existing_y : y;
+            const double final_calibration =
+                metres_per_source_unit.trimmed() == formatCleanNumber(existing_calibration)
+                    ? existing_calibration : calibration;
+            const double final_scale =
+                scale.trimmed() == formatCleanNumber(existing_scale) ? existing_scale : transform_scale;
+            const double final_rotation =
+                rotation_degrees.trimmed() == formatCleanNumber(existing_rotation) ? existing_rotation : rotation;
+            const double final_intensity =
+                intensity.trimmed() == formatCleanNumber(existing_intensity) ? existing_intensity : alpha;
+            updated.properties["position_m"] = json::array({final_x, final_y});
+            updated.properties["metres_per_source_unit"] = final_calibration;
+            updated.properties["scale"] = final_scale;
+            updated.properties["rotation_degrees"] = final_rotation;
+            updated.properties["intensity"] = final_intensity;
             updated.properties["flip_horizontal"] = flip_horizontal;
             updated.properties["flip_vertical"] = flip_vertical;
             updated.properties["visible"] = visible;
@@ -21962,7 +22196,7 @@ public:
                     const auto& known_text = properties.at("calibration_known_distance");
                     const auto& stored_value = properties.at("metres_per_source_unit");
                     if (!first || !second || !known_text.is_string() || !stored_value.is_number()) {
-                        throw std::invalid_argument("Calibration provenance is invalid.");
+                        throw std::invalid_argument("Calibration source details are invalid.");
                     }
                     const auto known = parse_quantity(known_text.get<std::string>(), Unit::metre);
                     const auto distance = std::hypot(second->x - first->x, second->y - first->y);
@@ -22013,7 +22247,11 @@ public:
                 (void)verifiedAssistanceOcrResources(root);
                 WindowsImportWorkerOptions worker;
                 worker.executable = binary_root / "vertex-import-worker.exe";
-                worker.immutable_module_roots = {binary_root, root / "plugins", root / "assets/assistance"};
+                worker.immutable_module_roots = {binary_root};
+                if (std::filesystem::is_directory(root / "plugins")) {
+                    worker.immutable_module_roots.push_back(root / "plugins");
+                }
+                worker.immutable_module_roots.push_back(root / "assets/assistance");
                 worker.temporary_root = std::filesystem::path(QDir::tempPath().toStdWString());
                 worker.cancellation_requested = cancelled;
                 const auto recognized = runPincOperation(owner, cancelled,
@@ -22774,9 +23012,18 @@ public:
                 m_last_cursor = point; updateDrawingInput(); refreshLineworkPreview(); clearError(); return true;
             }
             ConstructionReceipt receipt;
-            receipt.kind = BoundaryConstructionKind::line_to_point;
-            receipt.start = lineworkPen(); receipt.chord_end = point;
-            return appendLineworkReceipt(std::move(receipt), expected_revision);
+            if (std::abs(m_tentative_sweep_radians) > 1e-6) {
+                receipt.kind = BoundaryConstructionKind::arc_chord_angle;
+                receipt.start = lineworkPen();
+                receipt.chord_end = point;
+                receipt.angle = angle_from_radians(m_tentative_sweep_radians);
+            } else {
+                receipt.kind = BoundaryConstructionKind::line_to_point;
+                receipt.start = lineworkPen(); receipt.chord_end = point;
+            }
+            const bool committed = appendLineworkReceipt(std::move(receipt), expected_revision);
+            if (committed) m_tentative_sweep_radians = 0.0;
+            return committed;
         } catch (const std::exception& error) {
             setError(QStringLiteral("Measured point: %1").arg(QString::fromUtf8(error.what()))); return false;
         }
@@ -22864,7 +23111,7 @@ public:
             preview.length_snap_active = true;
             const auto endpoint = m_drawing_alignment ? m_drawing_alignment->segment.end : m_last_cursor;
             if (!m_drawing_parked && std::hypot(endpoint.x-pen.x, endpoint.y-pen.y) > default_geometry_tolerance_metres) {
-                preview.rubber_band = Segment{pen, endpoint, 0};
+                preview.rubber_band = Segment{pen, endpoint, m_tentative_sweep_radians};
                 preview.labels.push_back({{(pen.x+endpoint.x)/2, (pen.y+endpoint.y)/2},
                     PlanCanvas::drawingLengthText(segment_length(*preview.rubber_band), m_metric_units)});
             }
@@ -25301,6 +25548,162 @@ public:
         } catch (const std::exception& error) {
             setError(QStringLiteral("Create wall: %1").arg(QString::fromUtf8(error.what())));
             return {};
+        }
+    }
+
+    bool createPhysicalWallRectangle(Vec2 a, Vec2 b, const QString& classification,
+                                     WallChainMeasurementCompletion* measurement_completion = nullptr) {
+        try {
+            const auto source = authoringSnapshot();
+            const auto authority = captureSourceEditAuthority(source);
+            if (ordinaryArchitecturalWallDrawing()) {
+                (void)canvasTransformPlanFrame(source);
+            }
+            const auto drawing_context = requireDrawingContext(source);
+            if (!drawing_context) return false;
+            if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(b.x) || !std::isfinite(b.y) ||
+                std::abs(b.x - a.x) <= 0.05 || std::abs(b.y - a.y) <= 0.05) {
+                setError(QStringLiteral("Rectangle width and height must exceed 0.05 m (2 in)."));
+                return false;
+            }
+            double thickness = drawingDefaults().wall_thickness_m;
+            double height = drawingDefaults().wall_height_m;
+            const std::array<Vec2, 4> corners{a, {b.x, a.y}, b, {a.x, b.y}};
+            std::array<Segment, 4> edges{};
+            for (std::size_t edge = 0; edge < 4; ++edge) {
+                edges[edge] = Segment{corners[edge], corners[(edge + 1) % 4], 0.0};
+            }
+            try {
+                const auto unit = m_metric_units ? Unit::metre : Unit::foot;
+                if (m_wall_draw_thickness) thickness = parse_quantity(m_wall_draw_thickness->text().toStdString(), unit).metres;
+                if (m_wall_draw_height) height = parse_quantity(m_wall_draw_height->text().toStdString(), unit).metres;
+                for (const auto& edge : edges) {
+                    validate_wall_semantics(Wall{"", edge, thickness, height, 0.0, {}});
+                }
+            } catch (const std::exception& error) {
+                setError(QStringLiteral("Wall dimensions: %1").arg(QString::fromUtf8(error.what())));
+                return false;
+            }
+            std::array<std::string, 4> wall_ids{};
+            ApplyEntityChanges command{source.revision(), {}, {}, "create wall rectangle"};
+            for (std::size_t edge = 0; edge < 4; ++edge) {
+                wall_ids[edge] = new_id("wall");
+                auto properties = json{{"floor_id", drawing_context->floor_id},
+                                       {"layer_id", drawing_context->layer_id},
+                                       {"baseline", segment_json(edges[edge])},
+                                       {"thickness_m", thickness},
+                                       {"height_m", height},
+                                       {"elevation_m", 0.0},
+                                       {"classification", classification.toStdString()}};
+                add_default_level_placement(properties, *drawing_context);
+                command.entity_changes.push_back(
+                    EntityChange::upsert(Entity{wall_ids[edge], "wall", std::move(properties), false, json::object()}));
+            }
+            const auto candidate = Document::preview_command(source, command);
+            const auto visible = visible_project_entities_with_phase(source, ProjectViewFilter{});
+            using EndpointKey = std::pair<std::string, int>;
+            std::map<EndpointKey, EndpointKey> components;
+            const auto key = [](const WallEndpointBinding& binding) {
+                return EndpointKey{binding.owner_id, static_cast<int>(binding.role)};
+            };
+            const auto root = [&](EndpointKey endpoint) {
+                while (components.contains(endpoint) && components.at(endpoint) != endpoint)
+                    endpoint = components.at(endpoint);
+                return endpoint;
+            };
+            const auto join = [&](EndpointKey left, EndpointKey right) {
+                components[root(right)] = root(left);
+            };
+            for (const auto& [old_id, entity] : source.entities()) {
+                (void)old_id;
+                if (entity.type != "constraint") continue;
+                const auto decoded = decode_constraint_entity(entity);
+                if (!decoded.supported() || decoded.constraint->relation != ConstraintRelationKind::coincident ||
+                    decoded.constraint->bindings.size() != 2) continue;
+                const auto& bindings = decoded.constraint->bindings;
+                if (bindings[0].segment_id.empty() && bindings[0].vertex_id.empty() &&
+                    bindings[1].segment_id.empty() && bindings[1].vertex_id.empty())
+                    join(key(bindings[0]), key(bindings[1]));
+            }
+            ConstraintAuthoringIntent intent;
+            auto add_coincident = [&](const WallEndpointBinding& first, const WallEndpointBinding& second) {
+                if (root(key(first)) == root(key(second))) return;
+                PersistentConstraint relation;
+                relation.id = new_id("constraint");
+                relation.relation = ConstraintRelationKind::coincident;
+                relation.bindings = {first, second};
+                intent.relation_mutations.push_back(ConstraintRelationMutation::upsert(std::move(relation)));
+                join(key(first), key(second));
+            };
+            for (std::size_t edge = 0; edge < 4; ++edge) {
+                add_coincident(
+                    WallEndpointBinding{wall_ids[edge], WallEndpointRole::end},
+                    WallEndpointBinding{wall_ids[(edge + 1) % 4], WallEndpointRole::start});
+            }
+            for (std::size_t corner_idx = 0; corner_idx < 4; ++corner_idx) {
+                const auto point = corners[corner_idx];
+                const WallEndpointBinding new_binding{wall_ids[corner_idx], WallEndpointRole::start};
+                for (const auto& [old_id, entity] : source.entities()) {
+                    if (entity.type != "wall" || !visible.contains(old_id) ||
+                        read_string(entity.properties, "floor_id") != std::optional<std::string>{drawing_context->floor_id} ||
+                        read_string(entity.properties, "layer_id") != std::optional<std::string>{drawing_context->layer_id}) continue;
+                    Wall existing;
+                    std::string diagnostic;
+                    if (!read_document_wall(entity, {}, existing, diagnostic)) continue;
+                    for (const auto old_role : {WallEndpointRole::start, WallEndpointRole::end}) {
+                        const auto old_point = old_role == WallEndpointRole::start ? existing.baseline.start : existing.baseline.end;
+                        if (point.x != old_point.x || point.y != old_point.y) continue;
+                        add_coincident(WallEndpointBinding{old_id, old_role}, new_binding);
+                    }
+                }
+            }
+            if (!intent.relation_mutations.empty()) {
+                const auto preview = preview_constraint_authoring(candidate, intent);
+                if (!preview.accepted()) throw std::invalid_argument(preview.diagnostics().empty()
+                    ? "The rectangle wall connections could not be validated." : preview.diagnostics().front());
+                if (!preview.changed_walls().empty() || !preview.changed_boundaries().empty())
+                    throw std::invalid_argument("Creating a rectangle must not move existing geometry.");
+                for (const auto& mutation : intent.relation_mutations)
+                    command.entity_changes.push_back(EntityChange::upsert(encode_constraint_entity(mutation.constraint)));
+            }
+            WallChainMeasurementCompletion completion;
+            if (m_workspace == Workspace::measurement) {
+                const auto completed_walls = Document::preview_command(source, Command{command});
+                const QStringList closing_chain{id_from(wall_ids[0]), id_from(wall_ids[1]), id_from(wall_ids[2])};
+                try {
+                    auto [measurement, changes] = prepareAutomaticWallMeasurement(
+                        completed_walls, *drawing_context, closing_chain, wall_ids[3],
+                        appraisalSetupPending(source, drawing_context->property_id));
+                    completion.measurement_id = std::move(measurement);
+                    command.entity_changes.insert(command.entity_changes.end(),
+                        std::make_move_iterator(changes.begin()), std::make_move_iterator(changes.end()));
+                } catch (const std::exception& error) {
+                    completion.diagnostic = QString::fromUtf8(error.what());
+                }
+            }
+            completion.created = !completion.measurement_id.isEmpty() &&
+                std::any_of(command.entity_changes.begin(), command.entity_changes.end(), [&](const EntityChange& change) {
+                    return change.kind == EntityChangeKind::upsert && change.entity.id == completion.measurement_id.toStdString();
+                });
+            if (completion.created) {
+                appendWallLoopLivingDefaults(source, command, completion.measurement_id, drawing_context->property_id);
+            }
+            const auto authored = augmentAuthoredCommand(Command{command}, source);
+            const auto verified = Document::preview_command(source, authored);
+            if (!completion.measurement_id.isEmpty()) {
+                const auto measured = verified.entities().find(completion.measurement_id.toStdString());
+                if (measured == verified.entities().end() || !wall_measurement_source_current(verified, measured->second))
+                    throw std::invalid_argument("The rectangle wall command does not retain a current exterior measurement.");
+            }
+            if (!sourceEditAuthorityCurrent(authority))
+                throw std::invalid_argument("The drawing context changed before the rectangle was created.");
+            applyAuthoredCommand(authored);
+            if (measurement_completion) *measurement_completion = std::move(completion);
+            clearError();
+            return true;
+        } catch (const std::exception& error) {
+            setError(QStringLiteral("Create rectangle: %1").arg(QString::fromUtf8(error.what())));
+            return false;
         }
     }
 
@@ -27964,7 +28367,7 @@ public:
             cohort.ids.size()+cohort.children.size()>1000 || cohort.frame.rotation_radians!=0.0 ||
             (!cohort.site_frames.empty() && std::any_of(cohort.ids.begin(),cohort.ids.end(),
                 [&](const auto& id){return !cohort.site_frames.contains(id);})))
-            throw std::invalid_argument("The component cohort has no complete common canvas frame.");
+            throw std::invalid_argument("The selected components do not share a common canvas frame.");
         std::vector<AssemblyDirectionalResizeTarget> targets;
         targets.reserve(static_cast<std::size_t>(cohort.ids.size()));
         for (const auto& id:cohort.ids) {
@@ -31123,7 +31526,7 @@ public:
                                         alternativeReplacementTargetID(command,target.toStdString(),source.get()));
                                 if (axis_cohort) {
                                     if (!axis_cohort_frame)
-                                        throw std::invalid_argument("The component cohort resize has no analytical frame output.");
+                                        throw std::invalid_argument("The component group resize produced no valid frame.");
                                     *axis_cohort_frame=componentCohortPlanFrame(candidate,*axis_cohort,
                                         view_context ? &view_context->frame : nullptr,&command,source.get());
                                     (**result).child_controls=componentCohortChildControls(candidate,*axis_cohort);
@@ -31937,7 +32340,7 @@ public:
         if (!frame) throw std::invalid_argument("The components moved during the resize. Resize again.");
         auto cohort=std::make_shared<ComponentAxisResizeCohortCapture>();cohort->ids=ids;cohort->frame=*frame;
         m_entity_transform_source=captureCanvasGeometrySource(canvas);
-        if (!m_entity_transform_source) throw std::invalid_argument("The component cohort lost its displayed source.");
+        if (!m_entity_transform_source) throw std::invalid_argument("The selected component group lost the displayed source.");
         captureComponentCohortChildren(*m_entity_transform_source,canvas,*cohort);
         classifyComponentAxisResizeCohort(*m_entity_transform_source,*cohort);
         if (siteCanvas(canvas)) {
@@ -31957,7 +32360,7 @@ public:
         if (expected.center.x!=frame->center.x || expected.center.y!=frame->center.y ||
             expected.rotation_radians!=frame->rotation_radians || expected.width_metres!=frame->width_metres ||
             expected.depth_metres!=frame->depth_metres)
-            throw std::invalid_argument("The component cohort frame no longer matches the complete source geometry.");
+            throw std::invalid_argument("The selected component group frame no longer matches the source geometry.");
         m_entity_transform_document=m_document;m_entity_transform_canvas=canvas;m_entity_transform_id=ids.front();
         m_entity_transform_context=std::make_shared<SourceEditAuthority>(captureSourceEditAuthority(*m_entity_transform_source));
         m_entity_transform_edit_source=captureCanvasEditSource();
@@ -34072,7 +34475,7 @@ public:
                     componentCohortPhysicalFamilyCount(*release->cohort)>=2 ? 42 :
                     !release->cohort->structural_ids.empty() ? 41 :
                     release->cohort->children.empty() ? 39 : 40))
-                throw std::invalid_argument("The mixed resize proposal lost its source-bound authority.");
+                throw std::invalid_argument("The mixed resize changed before completion. Try resizing again.");
             release->mixed_directional_intent=command->mixed_selection_edit_intent;
         }
         release->site=m_entity_transform_site_capture;
@@ -35600,7 +36003,7 @@ public:
         QDialog dialog(owner);
         styleDialog(dialog);
         dialog.setObjectName(QStringLiteral("georeferencingDialog"));
-        dialog.setWindowTitle(QStringLiteral("Pro georeferencing"));
+        dialog.setWindowTitle(QStringLiteral("Site georeferencing"));
         dialog.resize(840, 720);
         auto* layout = new QVBoxLayout(&dialog);
         auto* form = new QFormLayout;
@@ -40513,7 +40916,7 @@ public:
             // Normal document admission retains dependency and lineage guards.
             const Command command = ApplyEntityChanges{source.revision(),
                 {EntityChange::upsert(upgrade_legacy_boundary_entity(found->second))}, {},
-                "Upgrade boundary identities"};
+                "Enable full boundary editing"};
             (void)Document::preview_command(source, command);
             applyDocumentCommand(command);
             clearError();
@@ -44952,6 +45355,9 @@ public:
         if (m_nativeModelView == nullptr) {
             return;
         }
+        if (m_nativeModelPane != nullptr) {
+            m_nativeModelPane->setVisible(visible);
+        }
         m_nativeModelView->setVisible(visible);
         if (!visible && !m_selected_roof_openings.empty() && m_roof_opening_native_selection) {
             auto* canvas=m_workspace==Workspace::measurement ? m_measurementCanvas : m_architecturalCanvas;
@@ -48951,7 +49357,7 @@ public:
             [&](const auto& entry) { return entry.second.type == kSheetViewEntityType &&
                 (m_active_named_view_owner.isEmpty() || entry.first == m_active_named_view_owner.toStdString()); });
         if (sheet_entity == source.entities().end()) {
-            setError(QStringLiteral("No typed architectural view is available."));
+            setError(QStringLiteral("No architectural view is available."));
             return;
         }
         try {
@@ -48965,7 +49371,7 @@ public:
                     : view.id == m_active_named_view.toStdString(); });
             if (found == model.views().end())
                 throw std::invalid_argument("the selected architectural view is not defined");
-            const auto number = [](double value) { return QString::number(value, 'g', 12); };
+            const auto number = [](double value) { return formatCleanNumber(value); };
             QDialog dialog(owner);
             if (owner->testAttribute(Qt::WA_DontShowOnScreen)) dialog.setAttribute(Qt::WA_DontShowOnScreen);
             styleDialog(dialog);
@@ -49017,8 +49423,8 @@ public:
             crop_bounds->setEnabled(crop_enabled->isChecked());
             QObject::connect(crop_enabled, &QCheckBox::toggled,
                              crop_bounds, &QWidget::setEnabled);
-            form->addRow(QStringLiteral("Cut depth (m)"), cut);
-            form->addRow(QStringLiteral("Far depth (m)"), far_edit);
+            form->addRow(QStringLiteral("Cut depth"), cut);
+            form->addRow(QStringLiteral("Far depth"), far_edit);
             form->addRow(QStringLiteral("Cut line width (mm)"), cut_line);
             form->addRow(QStringLiteral("Projection line width (mm)"), projection_line);
             form->addRow(QStringLiteral("Hatch pattern"), pattern);
@@ -49026,7 +49432,7 @@ public:
             form->addRow(hatch);
             form->addRow(QStringLiteral("Detail"), detail);
             form->addRow(restrict_objects);
-            form->addRow(QStringLiteral("Source object IDs"), object_ids);
+            form->addRow(QStringLiteral("Included objects"), object_ids);
             form->addRow(crop_enabled);
             form->addRow(QStringLiteral("Crop left, right, bottom, top (m)"), crop_bounds);
             auto* appearance = new QPushButton(QStringLiteral("Drawing appearance…"), &dialog);
@@ -51172,6 +51578,14 @@ public:
         owner->addAction(m_draw_subtract_action);
         QObject::connect(m_draw_subtract_action,&QAction::triggered,owner,[this] { showAutoSubtractDialog(true); });
         add(QStringLiteral("define-area"), define, "Ctrl+Shift+D", "F4");
+        if (m_transform_action) add(QStringLiteral("transform"), m_transform_action, "Ctrl+T", "Ctrl+T");
+        if (m_detect_areas_action) add(QStringLiteral("detect-areas"), m_detect_areas_action, "Ctrl+Shift+E", "Ctrl+Shift+E");
+        if (m_schedule_action) add(QStringLiteral("schedules"), m_schedule_action, "Ctrl+Shift+T", "Ctrl+Shift+T");
+        auto* fit_shortcut = new QAction(QStringLiteral("Fit view"), owner);
+        fit_shortcut->setObjectName(QStringLiteral("fitViewShortcut"));
+        owner->addAction(fit_shortcut);
+        QObject::connect(fit_shortcut, &QAction::triggered, owner, [this] { fitView(); });
+        add(QStringLiteral("fit-view"), fit_shortcut, "Ctrl+0", "Ctrl+0");
         for (const auto& binding : m_shortcuts) binding.action->setShortcut(binding.standard);
 
         QFile file(shortcutSettingsPath());
@@ -51348,14 +51762,18 @@ public:
                            QStringLiteral("Apex v7 compatible subset")});
         layout->addWidget(presets);
         auto* help = new QLabel(QStringLiteral(
-            "Apex subset: F2 Save, F3 Open, F4 Define area. Other commands retain Studio defaults. "
-            "Text editing and canvas keys remain reserved. Clear a binding to disable it."), &dialog);
+            "Apex subset: F2 Save, F3 Open, F4 Define area. Other commands retain Vertex defaults. "
+            "Text editing and canvas keys remain reserved. Clear a binding to turn that shortcut off."), &dialog);
         help->setWordWrap(true);
         layout->addWidget(help);
-        auto* form = new QFormLayout;
+        auto* scroll = new QScrollArea(&dialog);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        auto* scroll_body = new QWidget(scroll);
+        auto* form = new QFormLayout(scroll_body);
         std::vector<QKeySequenceEdit*> editors;
         for (const auto& binding : m_shortcuts) {
-            auto* edit = new QKeySequenceEdit(binding.action->shortcut(), &dialog);
+            auto* edit = new QKeySequenceEdit(binding.action->shortcut(), scroll_body);
             edit->setMaximumSequenceLength(1);
             edit->setClearButtonEnabled(true);
             edit->setObjectName(QStringLiteral("shortcut-") + binding.id);
@@ -51363,7 +51781,15 @@ public:
             form->addRow(binding.action->text(), edit);
             editors.push_back(edit);
         }
-        layout->addLayout(form);
+        scroll->setWidget(scroll_body);
+        scroll->setMinimumHeight(260);
+        layout->addWidget(scroll, 1);
+        auto* quick_ref = new QLabel(QStringLiteral(
+            "Canvas & editing keys:  V Select · W Wall · G Rectangle · A Area · L Measured lines · "
+            "F8 Ortho lock · R Rotate 90° · [ / ] Curve bow · Backspace Step back · "
+            "Ctrl+Z / Ctrl+Y Undo / Redo · Ctrl+D Duplicate · 3D: F Fit, 1–6 Views"), &dialog);
+        quick_ref->setWordWrap(true);
+        layout->addWidget(quick_ref);
         auto* status = new QLabel(m_shortcut_load_error, &dialog);
         status->setObjectName(QStringLiteral("keyboardShortcutStatus"));
         status->setWordWrap(true);
@@ -53374,7 +53800,7 @@ private:
             if (entity == before && entity.properties.dump() == before.properties.dump() &&
                 entity.extensions.dump() == before.extensions.dump()) continue;
             if (entity.type != assembly_phase_membership_entity_type || !source.entities().contains(id) || changed.contains(id))
-                throw std::invalid_argument("Component copy transport changed an unqualified retained carrier.");
+                throw std::invalid_argument("Component copy changed an unexpected related record.");
             expected.entity_changes.push_back(EntityChange::upsert(entity));
         }
         // The ordinary registered input and this exact derived completion are
@@ -55659,7 +56085,7 @@ private:
         const auto captured_phase=[&](const Command& family) {
             const auto command=std::get_if<ApplyBoundaryConstraintChanges>(&family);
             if (!command || !command->phase_constraint_authoring_completion)
-                throw std::invalid_argument("The architectural family lost its source-bound authoring command.");
+                throw std::invalid_argument("The architectural edit could not complete for the selected items.");
             auto child=decode_phase_constraint_authoring_intent(command->phase_constraint_authoring_intent);
             if (child.expected_revision!=intent.expected_revision || child.source_snapshot_digest!=intent.source_snapshot_digest ||
                 child.source_authoring_digest!=intent.source_authoring_digest || child.source_entities_digest!=intent.source_entities_digest ||
@@ -57995,9 +58421,15 @@ private:
             // drawing is in progress (see DrawModeKeyFilter).
             struct DrawModeButton { DrawingMode mode; const char* id; const char* label; const char* key; const char* status; const char* glyph; };
             const DrawModeButton buttons[] = {
+                {DrawingMode::select, "drawModeSelect", "Select", "V",
+                 "Select: click or drag a box to select objects",
+                 "<path d='M5 4l6 16 2.5-6.5L20 11z'/>"},
                 {DrawingMode::wall, "drawModeWall", "Wall", "W",
                  "Wall: empty plan clicks draw walls",
                  "<path d='M3 8h18M3 16h18'/><path d='M8 8v8M16 8v8'/>"},
+                {DrawingMode::rectangle, "drawModeRectangle", "Rectangle", "G",
+                 "Rectangle: click two opposite corners to draw a 4-wall room",
+                 "<rect x='4' y='6' width='16' height='12'/><path d='M4 6l16 12'/>"},
                 {DrawingMode::measurement, "drawModeArea", "Area", "A",
                  "Area: empty plan clicks draw a measured area",
                  "<path d='M4 6l11-2 5 7-4 9H6z'/>"},
@@ -58096,7 +58528,7 @@ private:
                          [this] { showConstraintEditor(); });
         auto* survey_action = make_action("surveyTraverse", QStringLiteral("Survey traverse…"),
                          [this] { showSurveyCalculator(); });
-        auto* georeferencing_action = make_action("georeferencingWorkflow", QStringLiteral("Pro georeferencing…"),
+        auto* georeferencing_action = make_action("georeferencingWorkflow", QStringLiteral("Site georeferencing…"),
                          [this] { showGeoreferencing(); });
         m_disto_action = make_action("distoImport", QStringLiteral("Import DISTO reading…"),
                          [this] { showDistoImport(); });
@@ -58105,7 +58537,7 @@ private:
         auto* curved_wall_action = make_action("curvedWall", QStringLiteral("Draw curved wall…"),
                          [this] { showCurvedWallDialog(); });
         curved_wall_action->setToolTip(QStringLiteral(
-            "Create an analytical circular wall from two endpoints using an angle, arc length, or arc height"));
+            "Create a circular arc wall from two endpoints using an angle, arc length, or arc height"));
         auto* sloped_wall_action = make_action("slopedWall", QStringLiteral("Draw sloped wall…"),
                          [this] { setTool(CanvasTool::sloped_wall); });
         sloped_wall_action->setToolTip(QStringLiteral(
@@ -58201,7 +58633,7 @@ private:
         merge_walls_action->setObjectName(QStringLiteral("mergePhysicalWalls"));
         merge_walls_action->setToolTip(QStringLiteral("Replace adjacent compatible walls with one analytical wall, retaining openings and exterior measurements"));
         QObject::connect(merge_walls_action,&QAction::triggered,owner,[this]{(void)showWallMerge();});
-        m_upgrade_boundary_identities_action = new QAction(QStringLiteral("Upgrade boundary identities"), owner);
+        m_upgrade_boundary_identities_action = new QAction(QStringLiteral("Enable full boundary editing"), owner);
         m_upgrade_boundary_identities_action->setObjectName(QStringLiteral("upgradeBoundaryIdentities"));
         m_upgrade_boundary_identities_action->setToolTip(QStringLiteral(
             "Assign stable edge and corner identities to an anonymous legacy boundary without changing its geometry"));
@@ -58318,6 +58750,23 @@ private:
         snap_view_action->setCheckable(true);
         QObject::connect(snap_view_action, &QAction::triggered, owner,
                          [this](bool enabled) { if (m_snap_button) m_snap_button->setChecked(enabled); else setSnap(enabled); });
+        auto* ortho_view_action = new QAction(QStringLiteral("Ortho lock (F8)"), owner);
+        ortho_view_action->setObjectName(QStringLiteral("viewOrtho"));
+        ortho_view_action->setCheckable(true);
+        QObject::connect(ortho_view_action, &QAction::triggered, owner,
+                         [this](bool enabled) { if (m_ortho_button) m_ortho_button->setChecked(enabled); else setOrtho(enabled); });
+        auto* rotate_90_action = make_action("rotateSelection90", QStringLiteral("Rotate 90° (R)"), [this] {
+            showBoundaryTransformEditor(QuickTransform{90.0, false, false});
+        });
+        auto* mirror_h_action = make_action("mirrorSelectionHorizontal", QStringLiteral("Mirror horizontally"), [this] {
+            showBoundaryTransformEditor(QuickTransform{0.0, true, false});
+        });
+        auto* mirror_v_action = make_action("mirrorSelectionVertical", QStringLiteral("Mirror vertically"), [this] {
+            showBoundaryTransformEditor(QuickTransform{0.0, false, true});
+        });
+        m_rotate_90_action = rotate_90_action;
+        m_mirror_h_action = mirror_h_action;
+        m_mirror_v_action = mirror_v_action;
         auto* overview_view_action = new QAction(QStringLiteral("Overview map"), owner);
         overview_view_action->setObjectName(QStringLiteral("viewOverviewMap"));
         overview_view_action->setCheckable(true);
@@ -58430,6 +58879,9 @@ private:
         edit_menu->addAction(m_select_all_action);
         edit_menu->addSeparator();
         edit_menu->addAction(m_transform_action);
+        edit_menu->addAction(m_rotate_90_action);
+        edit_menu->addAction(m_mirror_h_action);
+        edit_menu->addAction(m_mirror_v_action);
         edit_menu->addAction(measurement_keypad_action);
         edit_menu->addAction(m_insert_vertex_action);
         edit_menu->addAction(remove_point_action);
@@ -58516,6 +58968,7 @@ private:
         view_menu->addSeparator();
         view_menu->addAction(grid_view_action);
         view_menu->addAction(snap_view_action);
+        view_menu->addAction(ortho_view_action);
         view_menu->addAction(overview_view_action);
         view_menu->addAction(fit_view_action);
         view_menu->addSeparator();
@@ -58547,10 +59000,11 @@ private:
         auto* view_advanced = add_submenu(view_menu, QStringLiteral("Advanced"), "viewAdvancedMenu");
         view_advanced->addAction(m_workspace_profiles_action);
         QObject::connect(view_menu, &QMenu::aboutToShow, owner,
-                         [this, grid_view_action, snap_view_action, overview_view_action] {
-            const QSignalBlocker grid(grid_view_action), snap(snap_view_action), overview(overview_view_action);
+                         [this, grid_view_action, snap_view_action, ortho_view_action, overview_view_action] {
+            const QSignalBlocker grid(grid_view_action), snap(snap_view_action), ortho(ortho_view_action), overview(overview_view_action);
             grid_view_action->setChecked(m_grid_enabled);
             snap_view_action->setChecked(m_snap_enabled);
+            ortho_view_action->setChecked(m_ortho_enabled);
             overview_view_action->setChecked(m_overview_map_enabled);
         });
 
@@ -58872,6 +59326,8 @@ private:
         m_drawing_mode_combo->addItem(QStringLiteral("Wall"), QStringLiteral("wall"));
         m_drawing_mode_combo->addItem(QStringLiteral("Area"), QStringLiteral("measurement"));
         m_drawing_mode_combo->addItem(QStringLiteral("Measured lines"), QStringLiteral("measurement_linework"));
+        m_drawing_mode_combo->addItem(QStringLiteral("Select"), QStringLiteral("select"));
+        m_drawing_mode_combo->addItem(QStringLiteral("Rectangle"), QStringLiteral("rectangle"));
         m_drawing_mode_combo->setCurrentIndex(0);
         QObject::connect(m_drawing_mode_combo, &QComboBox::currentIndexChanged, owner,
                          [this](int index) {
@@ -59694,6 +60150,20 @@ private:
         m_snap_button->setAutoRaise(true);
         m_snap_button->setMinimumWidth(0);
         status_controls_layout->addWidget(m_snap_button);
+        m_ortho_button = new QToolButton(canvas_status_controls);
+        m_ortho_button->setText(QStringLiteral("Ortho"));
+        m_ortho_button->setIcon(modern_toolbar_icon(
+            "<path d='M5 19V5'/><path d='M5 19h14'/><path d='M5 13h6v6'/>", owner));
+        m_ortho_button->setIconSize(QSize(16, 16));
+        m_ortho_button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        m_ortho_button->setAccessibleName(QStringLiteral("Ortho"));
+        m_ortho_button->setToolTip(QStringLiteral("Ortho lock (F8): restrict drawn segments to horizontal and vertical axes"));
+        m_ortho_button->setObjectName(QStringLiteral("orthoTool"));
+        m_ortho_button->setCheckable(true);
+        m_ortho_button->setChecked(false);
+        m_ortho_button->setAutoRaise(true);
+        m_ortho_button->setMinimumWidth(0);
+        status_controls_layout->addWidget(m_ortho_button);
         m_fit_button = new QToolButton(canvas_status_controls);
         m_fit_button->setText(QStringLiteral("Fit"));
         m_fit_button->setIcon(modern_toolbar_icon(
@@ -59720,7 +60190,7 @@ private:
         m_overview_button->setAutoRaise(true);
         m_overview_button->setMinimumWidth(0);
         status_controls_layout->addWidget(m_overview_button);
-        for (auto* button : {m_grid_button, m_snap_button, m_fit_button, m_overview_button}) {
+        for (auto* button : {m_grid_button, m_snap_button, m_ortho_button, m_fit_button, m_overview_button}) {
             button->setToolButtonStyle(Qt::ToolButtonIconOnly);
             button->setFixedSize(status_control_height + 4, status_control_height);
         }
@@ -59729,6 +60199,8 @@ private:
                          [this](bool enabled) { setGrid(enabled); });
         QObject::connect(m_snap_button, &QToolButton::toggled, owner,
                          [this](bool enabled) { setSnap(enabled); });
+        QObject::connect(m_ortho_button, &QToolButton::toggled, owner,
+                         [this](bool enabled) { setOrtho(enabled); });
         QObject::connect(m_fit_button, &QToolButton::clicked, owner, [this] { fitView(); });
         QObject::connect(m_overview_button, &QToolButton::toggled, owner,
                          [this](bool enabled) { setOverviewMap(enabled); });
@@ -59758,12 +60230,72 @@ private:
         const auto native_platform = platform != QStringLiteral("offscreen") &&
                                      platform != QStringLiteral("minimal");
         // Semantic geometry preparation also runs without a native surface.
-        // Keep its widget out of offscreen layouts so it never opens a window.
-        QWidget* native_parent = native_platform
-            ? static_cast<QWidget*>(architectural_splitter) : static_cast<QWidget*>(owner);
+        // Keep the 3D widget out of offscreen layouts so a hidden window never opens.
+        QWidget* native_parent = static_cast<QWidget*>(owner);
+        if (native_platform) {
+            m_nativeModelPane = new QWidget(architectural_splitter);
+            m_nativeModelPane->setObjectName(QStringLiteral("nativeModelPane"));
+            auto* native_pane_layout = new QVBoxLayout(m_nativeModelPane);
+            native_pane_layout->setContentsMargins(0, 0, 0, 0);
+            native_pane_layout->setSpacing(0);
+            native_parent = m_nativeModelPane;
+        }
         m_nativeModelView = new visualization::NativeModelView(native_parent);
         if (!native_platform) m_nativeModelView->hide();
         if (native_platform) {
+            auto* view_bar = new QWidget(m_nativeModelPane);
+            view_bar->setObjectName(QStringLiteral("nativeViewBar"));
+            auto* view_bar_layout = new QHBoxLayout(view_bar);
+            view_bar_layout->setContentsMargins(6, 3, 6, 3);
+            view_bar_layout->setSpacing(3);
+            const auto add_view_button = [&](const QString& label, const QString& object_name,
+                                             const QString& tip, bool checkable, auto on_trigger) {
+                auto* button = new QToolButton(view_bar);
+                button->setObjectName(object_name);
+                button->setText(label);
+                button->setToolTip(tip);
+                button->setCheckable(checkable);
+                button->setAutoRaise(true);
+                button->setFocusPolicy(Qt::NoFocus);
+                view_bar_layout->addWidget(button);
+                if (checkable) {
+                    QObject::connect(button, &QToolButton::toggled, owner, std::move(on_trigger));
+                } else {
+                    QObject::connect(button, &QToolButton::clicked, owner,
+                                     [fn = std::move(on_trigger)](bool) { fn(true); });
+                }
+                return button;
+            };
+            add_view_button(QStringLiteral("Iso"), QStringLiteral("nativeViewIsoButton"),
+                            QStringLiteral("Isometric 3D view (1)"), false,
+                            [this](bool) { m_nativeModelView->setCameraPreset(visualization::NativeCameraPreset::iso); });
+            add_view_button(QStringLiteral("Top"), QStringLiteral("nativeViewTopButton"),
+                            QStringLiteral("Top plan view (2)"), false,
+                            [this](bool) { m_nativeModelView->setCameraPreset(visualization::NativeCameraPreset::top); });
+            add_view_button(QStringLiteral("Front"), QStringLiteral("nativeViewFrontButton"),
+                            QStringLiteral("Front elevation view (3)"), false,
+                            [this](bool) { m_nativeModelView->setCameraPreset(visualization::NativeCameraPreset::front); });
+            add_view_button(QStringLiteral("Right"), QStringLiteral("nativeViewRightButton"),
+                            QStringLiteral("Right elevation view (4)"), false,
+                            [this](bool) { m_nativeModelView->setCameraPreset(visualization::NativeCameraPreset::right); });
+            view_bar_layout->addSpacing(6);
+            add_view_button(QStringLiteral("Persp"), QStringLiteral("nativeViewPerspectiveButton"),
+                            QStringLiteral("Switch between orthographic and perspective projection"), true,
+                            [this](bool checked) { m_nativeModelView->setPerspectiveProjection(checked); });
+            add_view_button(QStringLiteral("Wireframe"), QStringLiteral("nativeViewWireframeButton"),
+                            QStringLiteral("Switch between shaded faces and wireframe edges"), true,
+                            [this](bool checked) { m_nativeModelView->setWireframeMode(checked); });
+            add_view_button(QStringLiteral("Hide roofs"), QStringLiteral("nativeViewHideRoofsButton"),
+                            QStringLiteral("Temporarily hide roofs to inspect interior rooms"), true,
+                            [this](bool checked) { m_nativeModelView->setHideRoofs(checked); });
+            view_bar_layout->addStretch(1);
+            add_view_button(QStringLiteral("Fit"), QStringLiteral("nativeViewFitButton"),
+                            QStringLiteral("Fit model in 3D view (F)"), false,
+                            [this](bool) { m_nativeModelView->fitAll(); });
+            if (auto* pane_layout = qobject_cast<QVBoxLayout*>(m_nativeModelPane->layout())) {
+                pane_layout->addWidget(view_bar);
+                pane_layout->addWidget(m_nativeModelView, 1);
+            }
             m_nativeModelView->onSceneInputRequested = [this](bool starting) {
                 return admitNativeSceneInput(starting);
             };
@@ -59931,9 +60463,9 @@ private:
                             QObject::connect(merge,&QAction::triggered,owner,guarded([this]{(void)showWallMerge();}));
                         }
                         auto* transform = menu.addAction(QStringLiteral("Transform…"));
-                        transform->setEnabled(single && m_document->is_editable());
+                        transform->setEnabled(m_document->is_editable());
                         QObject::connect(transform, &QAction::triggered, owner,
-                                         guarded([this] { showArchitecturalObjectTransformEditor(); }));
+                                         guarded([this] { showBoundaryTransformEditor(); }));
                         auto* move = menu.addAction(QStringLiteral("Move object"));
                         move->setEnabled(single && m_document->is_editable());
                         QObject::connect(move, &QAction::triggered, owner, guarded([this] {
@@ -59946,13 +60478,34 @@ private:
                                 QStringLiteral("Move armed — drag the selected object once. Esc cancels."));
                         }));
                         menu.addSeparator();
+                        auto* cut = menu.addAction(QStringLiteral("Cut"));
+                        cut->setEnabled(m_document->is_editable());
+                        QObject::connect(cut, &QAction::triggered, owner,
+                                         guarded([this] { (void)cutSelection(); }));
                         auto* copy = menu.addAction(QStringLiteral("Copy"));
                         QObject::connect(copy, &QAction::triggered, owner,
                                          guarded([this] { (void)copySelection(); }));
+                        auto* paste = menu.addAction(QStringLiteral("Paste"));
+                        paste->setEnabled(m_document->is_editable() && m_paste_action && m_paste_action->isEnabled());
+                        QObject::connect(paste, &QAction::triggered, owner,
+                                         guarded([this] { (void)pasteSelection(); }));
+                        auto* duplicate = menu.addAction(QStringLiteral("Duplicate"));
+                        duplicate->setEnabled(m_document->is_editable());
+                        QObject::connect(duplicate, &QAction::triggered, owner,
+                                         guarded([this] { (void)duplicateSelection(); }));
                         auto* remove = menu.addAction(QStringLiteral("Delete"));
                         remove->setEnabled(m_document->is_editable());
                         QObject::connect(remove, &QAction::triggered, owner,
                                          guarded([this] { (void)deleteSelection(); }));
+                        menu.addSeparator();
+                        auto* deselect = menu.addAction(QStringLiteral("Deselect"));
+                        QObject::connect(deselect, &QAction::triggered, owner,
+                                         guarded([this] { (void)selectEntity(QString{}); }));
+                        menu.addSeparator();
+                    } else if (m_document->is_editable() && m_paste_action && m_paste_action->isEnabled()) {
+                        auto* paste = menu.addAction(QStringLiteral("Paste"));
+                        QObject::connect(paste, &QAction::triggered, owner,
+                                         [this] { (void)pasteSelection(); });
                         menu.addSeparator();
                     }
                     auto* fit = menu.addAction(QStringLiteral("Fit 3D view"));
@@ -59963,7 +60516,7 @@ private:
                     setError(QStringLiteral("3D actions: %1").arg(QString::fromUtf8(error.what())));
                 }
             };
-            architectural_splitter->addWidget(m_nativeModelView);
+            architectural_splitter->addWidget(m_nativeModelPane);
             architectural_splitter->setStretchFactor(0, 1);
             architectural_splitter->setStretchFactor(1, 1);
         } else {
@@ -60138,7 +60691,7 @@ private:
         m_edit_curve_button = new QPushButton(QStringLiteral("Edit curve…"), inspector_body);
         m_edit_curve_button->setObjectName(QStringLiteral("editCurvedWall"));
         m_edit_curve_button->setToolTip(QStringLiteral(
-            "Edit analytical angle, arc length, or arc height. Boundary curve edits keep both endpoints fixed."));
+            "Edit arc angle, arc length, or arc height. Boundary curve edits keep both endpoints fixed."));
         QObject::connect(m_edit_curve_button, &QPushButton::clicked, owner,
                          [this] {
             const auto selected = selectedEntity();
@@ -60292,12 +60845,16 @@ private:
         m_project_subject_reference_edit = new QLineEdit(m_project_details_group);
         m_project_subject_reference_edit->setObjectName(QStringLiteral("projectSubjectReference"));
         project_details_form->addRow(QStringLiteral("Reference"), m_project_subject_reference_edit);
-        m_project_subject_attributes_edit = new QPlainTextEdit(m_project_details_group);
+        auto* project_details_more = new AdvancedSection(
+            QStringLiteral("projectDetailsAdvanced"), m_project_details_group,
+            QStringLiteral("Custom metadata (JSON)"));
+        m_project_subject_attributes_edit = new QPlainTextEdit(project_details_more);
         m_project_subject_attributes_edit->setObjectName(QStringLiteral("projectSubjectAttributes"));
         m_project_subject_attributes_edit->setPlaceholderText(QStringLiteral("{\"key\": \"value\"}"));
         m_project_subject_attributes_edit->setMaximumHeight(82);
         m_project_subject_attributes_edit->setTabChangesFocus(true);
-        project_details_form->addRow(QStringLiteral("Attributes (JSON)"), m_project_subject_attributes_edit);
+        project_details_more->form()->addRow(QStringLiteral("Attributes"), m_project_subject_attributes_edit);
+        project_details_form->addRow(project_details_more);
         m_apply_project_details_button = new QPushButton(QStringLiteral("Apply project details"),
                                                           m_project_details_group);
         m_apply_project_details_button->setObjectName(QStringLiteral("applyProjectDetails"));
@@ -60369,11 +60926,17 @@ private:
         m_annotation_stroke_color_edit = new QLineEdit(m_annotation_group);
         m_annotation_stroke_color_edit->setObjectName(QStringLiteral("annotationStrokeColor"));
         m_annotation_stroke_color_edit->setPlaceholderText(QStringLiteral("#RRGGBB"));
-        annotation_more_layout->addRow(QStringLiteral("Stroke color"), m_annotation_stroke_color_edit);
+        m_annotation_stroke_color_row = makeColorSwatchRow(
+            m_annotation_group, m_annotation_stroke_color_edit,
+            QStringLiteral("chooseAnnotationStrokeColor"), QStringLiteral("Choose text or stroke color"));
+        annotation_more_layout->addRow(QStringLiteral("Stroke color"), m_annotation_stroke_color_row);
         m_annotation_fill_color_edit = new QLineEdit(m_annotation_group);
         m_annotation_fill_color_edit->setObjectName(QStringLiteral("annotationFillColor"));
         m_annotation_fill_color_edit->setPlaceholderText(QStringLiteral("#RRGGBB"));
-        annotation_more_layout->addRow(QStringLiteral("Fill color"), m_annotation_fill_color_edit);
+        m_annotation_fill_color_row = makeColorSwatchRow(
+            m_annotation_group, m_annotation_fill_color_edit,
+            QStringLiteral("chooseAnnotationFillColor"), QStringLiteral("Choose fill color"));
+        annotation_more_layout->addRow(QStringLiteral("Fill color"), m_annotation_fill_color_row);
         auto* annotation_style_flags = new QWidget(m_annotation_group);
         m_annotation_style_flags = annotation_style_flags;
         auto* annotation_style_flags_layout = new QHBoxLayout(annotation_style_flags);
@@ -60441,40 +61004,46 @@ private:
         m_reference_group = new QGroupBox(QStringLiteral("Reference image"), inspector_body);
         m_reference_group->setObjectName(QStringLiteral("referenceProperties"));
         auto* reference_layout = new QFormLayout(m_reference_group);
-        m_reference_x_edit = new QLineEdit(m_reference_group);
-        m_reference_x_edit->setObjectName(QStringLiteral("referenceX"));
-        reference_layout->addRow(QStringLiteral("X (m)"), m_reference_x_edit);
-        m_reference_y_edit = new QLineEdit(m_reference_group);
-        m_reference_y_edit->setObjectName(QStringLiteral("referenceY"));
-        reference_layout->addRow(QStringLiteral("Y (m)"), m_reference_y_edit);
-        m_reference_calibration_edit = new QLineEdit(m_reference_group);
-        m_reference_calibration_edit->setObjectName(QStringLiteral("referenceCalibration"));
-        m_reference_calibration_edit->setToolTip(QStringLiteral("Model metres per source pixel"));
-        reference_layout->addRow(QStringLiteral("Metres / pixel"), m_reference_calibration_edit);
-        m_reference_scale_edit = new QLineEdit(m_reference_group);
-        m_reference_scale_edit->setObjectName(QStringLiteral("referenceScale"));
-        reference_layout->addRow(QStringLiteral("Scale"), m_reference_scale_edit);
-        m_reference_rotation_edit = new QLineEdit(m_reference_group);
-        m_reference_rotation_edit->setObjectName(QStringLiteral("referenceRotation"));
-        reference_layout->addRow(QStringLiteral("Rotation (deg)"), m_reference_rotation_edit);
-        m_reference_intensity_edit = new QLineEdit(m_reference_group);
-        m_reference_intensity_edit->setObjectName(QStringLiteral("referenceIntensity"));
-        reference_layout->addRow(QStringLiteral("Intensity (0..1)"), m_reference_intensity_edit);
-        m_reference_flip_horizontal_check = new QCheckBox(QStringLiteral("Flip horizontally"), m_reference_group);
-        m_reference_flip_horizontal_check->setObjectName(QStringLiteral("referenceFlipHorizontal"));
-        reference_layout->addRow(m_reference_flip_horizontal_check);
-        m_reference_flip_vertical_check = new QCheckBox(QStringLiteral("Flip vertically"), m_reference_group);
-        m_reference_flip_vertical_check->setObjectName(QStringLiteral("referenceFlipVertical"));
-        reference_layout->addRow(m_reference_flip_vertical_check);
-        m_reference_visible_check = new QCheckBox(QStringLiteral("Visible"), m_reference_group);
-        m_reference_visible_check->setObjectName(QStringLiteral("referenceVisible"));
-        reference_layout->addRow(m_reference_visible_check);
-        m_apply_reference_button = new QPushButton(QStringLiteral("Apply reference"), m_reference_group);
-        m_apply_reference_button->setObjectName(QStringLiteral("applyReference"));
-        reference_layout->addRow(m_apply_reference_button);
         m_calibrate_reference_button = new QPushButton(QStringLiteral("Calibrate known distance…"), m_reference_group);
         m_calibrate_reference_button->setObjectName(QStringLiteral("calibrateReference"));
         reference_layout->addRow(m_calibrate_reference_button);
+        m_reference_visible_check = new QCheckBox(QStringLiteral("Visible"), m_reference_group);
+        m_reference_visible_check->setObjectName(QStringLiteral("referenceVisible"));
+        reference_layout->addRow(m_reference_visible_check);
+        m_reference_intensity_edit = new QLineEdit(m_reference_group);
+        m_reference_intensity_edit->setObjectName(QStringLiteral("referenceIntensity"));
+        reference_layout->addRow(QStringLiteral("Opacity (0–1)"), m_reference_intensity_edit);
+        m_reference_rotation_edit = new QLineEdit(m_reference_group);
+        m_reference_rotation_edit->setObjectName(QStringLiteral("referenceRotation"));
+        reference_layout->addRow(QStringLiteral("Rotation (°)"), m_reference_rotation_edit);
+        m_reference_scale_edit = new QLineEdit(m_reference_group);
+        m_reference_scale_edit->setObjectName(QStringLiteral("referenceScale"));
+        reference_layout->addRow(QStringLiteral("Scale"), m_reference_scale_edit);
+        auto* reference_more = new AdvancedSection(
+            QStringLiteral("referenceTransformMore"), m_reference_group,
+            QStringLiteral("Position and alignment"));
+        m_reference_x_edit = new QLineEdit(reference_more);
+        m_reference_x_edit->setObjectName(QStringLiteral("referenceX"));
+        m_reference_x_edit->setToolTip(QStringLiteral("Enter with units (e.g. 10' or 3 m) or bare metres."));
+        reference_more->form()->addRow(QStringLiteral("Position X"), m_reference_x_edit);
+        m_reference_y_edit = new QLineEdit(reference_more);
+        m_reference_y_edit->setObjectName(QStringLiteral("referenceY"));
+        m_reference_y_edit->setToolTip(QStringLiteral("Enter with units (e.g. 10' or 3 m) or bare metres."));
+        reference_more->form()->addRow(QStringLiteral("Position Y"), m_reference_y_edit);
+        m_reference_calibration_edit = new QLineEdit(reference_more);
+        m_reference_calibration_edit->setObjectName(QStringLiteral("referenceCalibration"));
+        m_reference_calibration_edit->setToolTip(QStringLiteral("Model metres per source pixel"));
+        reference_more->form()->addRow(QStringLiteral("Metres / pixel"), m_reference_calibration_edit);
+        m_reference_flip_horizontal_check = new QCheckBox(QStringLiteral("Flip horizontally"), reference_more);
+        m_reference_flip_horizontal_check->setObjectName(QStringLiteral("referenceFlipHorizontal"));
+        reference_more->form()->addRow(m_reference_flip_horizontal_check);
+        m_reference_flip_vertical_check = new QCheckBox(QStringLiteral("Flip vertically"), reference_more);
+        m_reference_flip_vertical_check->setObjectName(QStringLiteral("referenceFlipVertical"));
+        reference_more->form()->addRow(m_reference_flip_vertical_check);
+        reference_layout->addRow(reference_more);
+        m_apply_reference_button = new QPushButton(QStringLiteral("Apply reference"), m_reference_group);
+        m_apply_reference_button->setObjectName(QStringLiteral("applyReference"));
+        reference_layout->addRow(m_apply_reference_button);
         m_reference_group->setVisible(false);
         inspector_layout->addWidget(m_reference_group);
         QObject::connect(m_apply_reference_button, &QPushButton::clicked, owner, [this] {
@@ -60595,7 +61164,14 @@ private:
         m_dimension_x_edit = add_dimension_field("dimensionPositionX", QStringLiteral("Position X"));
         m_dimension_y_edit = add_dimension_field("dimensionPositionY", QStringLiteral("Position Y"));
         m_dimension_height_edit = add_dimension_field("dimensionTextHeightMm", QStringLiteral("Text height (mm)"));
-        m_dimension_color_edit = add_dimension_field("dimensionColor", QStringLiteral("Color (#RRGGBB)"));
+        m_dimension_color_edit = new QLineEdit(m_dimension_properties_group);
+        m_dimension_color_edit->setObjectName(QStringLiteral("dimensionColor"));
+        m_dimension_color_edit->setAccessibleName(QStringLiteral("Dimension color"));
+        m_dimension_color_edit->setMinimumWidth(0);
+        dimension_form->addRow(
+            QStringLiteral("Color"),
+            makeColorSwatchRow(m_dimension_properties_group, m_dimension_color_edit,
+                               QStringLiteral("chooseDimensionColor"), QStringLiteral("Choose dimension color")));
         m_dimension_rotation_edit = add_dimension_field("dimensionRotationDegrees", QStringLiteral("Rotation (degrees)"));
         auto* dimension_flags = new QWidget(m_dimension_properties_group);
         auto* dimension_flag_layout = new QHBoxLayout(dimension_flags);
@@ -61169,11 +61745,30 @@ private:
         if (canvas == m_measurementCanvas) {
             // Toolbar draw-mode keys: only an idle, editable measurement plan
             // changes mode; during a drawing the key belongs to the canvas.
-            new DrawModeKeyFilter(canvas, [this](int key) {
+            new DrawModeKeyFilter(canvas, [this, canvas](int key) {
+                if (key == Qt::Key_F8) {
+                    toggleOrtho();
+                    return true;
+                }
+                if (key == Qt::Key_R) {
+                    if (!m_document->is_editable() || m_selected_ids.isEmpty() ||
+                        m_linework_drawing || m_boundary_session || m_pending_wall_start ||
+                        m_pending_rectangle_start || !m_pending_opening_kind.isEmpty() ||
+                        !m_pending_symbol_id.isEmpty())
+                        return false;
+                    showBoundaryTransformEditor(QuickTransform{90.0, false, false});
+                    return true;
+                }
                 if (m_workspace != Workspace::measurement || !m_document->is_editable() ||
                     !m_drawing_mode_combo || !m_drawing_mode_combo->isEnabled() ||
                     m_linework_drawing || m_boundary_session || m_pending_wall_start ||
-                    !m_pending_opening_kind.isEmpty() || !m_pending_symbol_id.isEmpty()) return false;
+                    m_pending_rectangle_start || !m_pending_opening_kind.isEmpty() ||
+                    !m_pending_symbol_id.isEmpty()) return false;
+                if (key == Qt::Key_V) {
+                    if (pendingDimensionTarget(canvas)) return false;
+                    return setDrawingMode(DrawingMode::select);
+                }
+                if (key == Qt::Key_G) return setDrawingMode(DrawingMode::rectangle);
                 return setDrawingMode(key == Qt::Key_W ? DrawingMode::wall
                     : key == Qt::Key_A ? DrawingMode::measurement : DrawingMode::measured_lines);
             });
@@ -61773,6 +62368,20 @@ private:
                 (m_plan_opening_source && !m_pending_opening_kind.isEmpty()))) return;
             clearDrawingAlignment(false);
             refreshCursorLabel(point);
+            if (m_pending_rectangle_start) {
+                const auto a = *m_pending_rectangle_start;
+                m_last_cursor = point;
+                const std::vector<Vec2> box{a, {point.x, a.y}, point, {a.x, point.y}, a};
+                m_measurementCanvas->setBoundaryPreview(box);
+                m_architecturalCanvas->setBoundaryPreview(box);
+                const double w = std::abs(point.x - a.x);
+                const double h = std::abs(point.y - a.y);
+                owner->statusBar()->showMessage(
+                    QStringLiteral("Rectangle: %1 × %2  •  click opposite corner or press Esc")
+                        .arg(PlanCanvas::drawingLengthText(w, m_metric_units),
+                             PlanCanvas::drawingLengthText(h, m_metric_units)));
+                return;
+            }
             if(!m_pending_symbol_id.isEmpty()) {
                 if(m_refreshing) return;
                 m_last_cursor=point;updateSymbolPlacementPreview(point);return;
@@ -61959,7 +62568,11 @@ private:
                             add_command(owner->findChild<QAction*>(QStringLiteral("createWindow")));
                             auto* length = menu.addAction(QStringLiteral("Change length…"));
                             QObject::connect(length, &QAction::triggered, owner,
-                                             guarded([this] { showConstraintEditor(); }));
+                                             guarded([this, canvas] {
+                                                 if (!canvas || !canvas->beginInlineLengthEditForSelection()) {
+                                                     showConstraintEditor();
+                                                 }
+                                             }));
                             auto* measurement=menu.addAction(QStringLiteral("Wall measurement…"));
                             QObject::connect(measurement,&QAction::triggered,owner,guarded([this]{
                                 positionContextEditor();
@@ -62055,8 +62668,19 @@ private:
                             m_selected_ids.size() == 1 ? QStringLiteral("Duplicate corner window") : QStringLiteral("Duplicate corner windows"));
                         QObject::connect(duplicate, &QAction::triggered, owner, guarded([this] { duplicateCornerWindowSelection(); }));
                     }
+                    if (m_selected_ids.size() > 1 && m_document->is_editable()) {
+                        auto* bulk_appearance = menu.addAction(QStringLiteral("Drawing appearance…"));
+                        bulk_appearance->setObjectName(QStringLiteral("bulkAppearanceContextAction"));
+                        QObject::connect(bulk_appearance, &QAction::triggered, owner,
+                                         guarded([this] { showBulkAppearance(); }));
+                    }
                     if (auto* transform=add_command(m_transform_action))
                         transform->setEnabled(m_transform_action->isEnabled() && m_document->is_editable());
+                    if (m_document->is_editable()) {
+                        add_command(m_rotate_90_action);
+                        add_command(m_mirror_h_action);
+                        add_command(m_mirror_v_action);
+                    }
                     add_command(m_copy_action);
                     add_command(m_cut_action);
                     add_command(m_delete_action);
@@ -62163,6 +62787,15 @@ private:
         canvas->setAutoCloseDrawingRequested([this] { (void)autoCloseActiveDrawing(); });
         canvas->setDraftRedoRequested([this] {
             (void)redoCommand();
+        });
+        canvas->setDrawingBackspaceRequested([this] {
+            return stepBackActiveDrawing();
+        });
+        canvas->setSelectionNudgeRequested([this, canvas](int dx, int dy, bool fine) {
+            return nudgeSelectionByKeys(canvas, dx, dy, fine);
+        });
+        canvas->setTentativeBulgeAdjustRequested([this](double delta_radians) {
+            return adjustTentativeCurveBow(delta_radians);
         });
     }
 
@@ -63796,6 +64429,24 @@ private:
             }
         }
         const auto plan_layer = [](const CanvasEntity& entity) { return snapshotPlanLayer(entity); };
+        {
+            std::set<std::string, std::less<>> explicit_area_override_ids;
+            for (const auto& [ann_id, ann_entity] : snapshot.entities()) {
+                (void)ann_id;
+                if (ann_entity.type != kAnnotationEntityType) continue;
+                try {
+                    const auto state = decode_annotation_entity(ann_entity);
+                    for (const auto& ov : state.overrides) {
+                        if (ov.target_kind == "area" && !ov.inherit_appearance) {
+                            explicit_area_override_ids.insert(ov.target_id);
+                        }
+                    }
+                } catch (const std::exception&) {
+                    // Skip malformed annotation entities during outline styling.
+                }
+            }
+            apply_exterior_area_outline_styling(geometry, explicit_area_override_ids);
+        }
         std::stable_sort(geometry.begin(), geometry.end(), [&](const auto& left, const auto& right) {
             return plan_layer(left) < plan_layer(right);
         });
@@ -68460,6 +69111,7 @@ private:
                         " has no area type. Choose one in Details to include it in totals.");
                 }
                 if (!display_profile.classifications.contains(*entity_classification)) {
+                    if (entity.type == "room_boundary") continue;
                     throw std::invalid_argument(
                         appraisal_source_label(snapshot, id).toStdString() + " uses the area type \"" +
                         areaPaletteClassLabel(id_from(*entity_classification)).toStdString() +
@@ -68585,6 +69237,15 @@ private:
             if (selected_result == report.areas.end()) {
                 if (declared && qualifications.contains(selected->id)) {
                     m_calculation_status->setText(QStringLiteral("Excluded — no standalone contribution"));
+                    return;
+                }
+                if (selected->type == "room_boundary") {
+                    const auto room_boundary = read_boundary(selected->properties);
+                    const auto room_area = room_boundary.empty()
+                        ? 0.0 : std::abs(signed_area(room_boundary));
+                    const auto room_display = display_area(room_area, display_profile);
+                    m_calculation_status->setText(QStringLiteral("Room area: %1 (not included in building totals)")
+                        .arg(format_display_area(room_display)));
                     return;
                 }
                 throw std::invalid_argument("selected boundary is not present in the calculation report");
@@ -69023,9 +69684,9 @@ private:
                 const auto hint=m_metric_units ? QStringLiteral("World X/Y, metres unless a unit suffix is entered")
                     : QStringLiteral("World X/Y, feet unless a unit suffix is entered");
                 m_dimension_x_edit->setToolTip(hint);m_dimension_y_edit->setToolTip(hint);
-                m_dimension_height_edit->setText(QString::number(resolved.paper_height_mm,'g',17));
+                m_dimension_height_edit->setText(formatCleanNumber(resolved.paper_height_mm));
                 m_dimension_color_edit->setText(QString::fromStdString(presentation.style.stroke_color));
-                m_dimension_rotation_edit->setText(QString::number(resolved.rotation_radians*180/std::numbers::pi,'g',12));
+                m_dimension_rotation_edit->setText(formatCleanNumber(resolved.rotation_radians*180/std::numbers::pi));
                 m_dimension_bold_check->setChecked(presentation.style.bold);
                 m_dimension_italic_check->setChecked(presentation.style.italic);
                 m_dimension_visible_check->setChecked(presentation.visible);
@@ -69050,10 +69711,10 @@ private:
                                                            QStringLiteral("Feet unless a unit suffix is entered");
                     m_dimension_x_edit->setToolTip(unit_hint);
                     m_dimension_y_edit->setToolTip(unit_hint);
-                    m_dimension_height_edit->setText(QString::number(presentation.text_height_mm, 'g', 17));
+                    m_dimension_height_edit->setText(formatCleanNumber(presentation.text_height_mm));
                     m_dimension_color_edit->setText(QString::fromStdString(presentation.color));
-                    m_dimension_rotation_edit->setText(QString::number(
-                        presentation.rotation_radians * 180.0 / std::numbers::pi, 'g', 12));
+                    m_dimension_rotation_edit->setText(formatCleanNumber(
+                        presentation.rotation_radians * 180.0 / std::numbers::pi));
                     m_dimension_bold_check->setChecked(presentation.bold);
                     m_dimension_italic_check->setChecked(presentation.italic);
                     m_dimension_visible_check->setChecked(presentation.visible);
@@ -69236,12 +69897,11 @@ private:
                     ? QString::number(value, 'f', 0) : format_length(value, m_metric_units);
                 dimension.edit->setText(dimension.original_text);
             }
-            // Use the canonical dialog's formatting and field availability. Unchanged
-            // inspector text never replaces its decoded values or quantity receipts.
-            BuildingObjectDialog placement_dialog(inspector_snapshot, *entity, m_metric_units, owner);
+            // Extract formatted placement values directly without constructing a dialog.
+            const auto placement_fields = building_object_placement_display(*entity, m_metric_units);
             for (auto& placement : m_building_placement) {
-                auto* field = placement_dialog.findChild<QLineEdit*>(QStringLiteral("buildingObject") + placement.suffix);
-                const bool available = field && !field->isHidden();
+                const auto found = placement_fields.find(placement.suffix);
+                const bool available = found != placement_fields.end();
                 placement.label->setVisible(available);
                 placement.edit->setVisible(available);
                 if (!available) continue;
@@ -69252,7 +69912,7 @@ private:
                     placement.edit->setAccessibleName(label);
                 }
                 QSignalBlocker blocker(placement.edit);
-                placement.original_text = field->text();
+                placement.original_text = found->second;
                 placement.edit->setText(placement.original_text);
             }
         }
@@ -69316,7 +69976,7 @@ private:
                 if (placed!=m_measurementCanvas->labels().end()) offset={placed->position.x-anchor.x,placed->position.y-anchor.y};
             }
             const auto set_value=[](QLineEdit* field,double number) {
-                const QSignalBlocker blocker(field);field->setText(QString::number(number,'g',12));};
+                const QSignalBlocker blocker(field);field->setText(formatCleanNumber(number));};
             set_value(m_area_callout_x,anchor.x+offset.x);set_value(m_area_callout_y,anchor.y+offset.y);
             set_value(m_area_callout_height,value.paper_text_height_mm.value_or(3.5));
             set_value(m_area_callout_rotation,value.plan_label_rotation_radians.value_or(0)*180/std::numbers::pi);
@@ -69356,7 +70016,7 @@ private:
                     ? entity->properties.at("position_m") : json{});
             const auto set_value = [](QLineEdit* field, double value) {
                 QSignalBlocker blocker(field);
-                field->setText(QString::number(value, 'g', 12));
+                field->setText(formatCleanNumber(value));
             };
             set_value(m_reference_x_edit, position ? position->x : 0.0);
             set_value(m_reference_y_edit, position ? position->y : 0.0);
@@ -69421,8 +70081,8 @@ private:
                 setInspectorRowVisible(m_annotation_font_edit, text_label);
                 setInspectorRowVisible(m_annotation_text_height_edit, text_label);
                 setInspectorRowVisible(m_annotation_alignment_combo, text_label);
-                setInspectorRowVisible(m_annotation_stroke_color_edit, text_label);
-                setInspectorRowVisible(m_annotation_fill_color_edit, text_label);
+                setInspectorRowVisible(m_annotation_stroke_color_row, text_label);
+                setInspectorRowVisible(m_annotation_fill_color_row, text_label);
                 if (m_annotation_style_flags)
                     setInspectorRowVisible(m_annotation_style_flags, text_label);
             }
@@ -69449,14 +70109,14 @@ private:
                                          ? selected_annotation_label->placement.rotation_radians
                                          : selected_annotation_symbol->placement.rotation_radians;
                 m_annotation_rotation_edit->setText(
-                    QString::number(radians * 180.0 / std::numbers::pi, 'g', 17));
+                    formatCleanNumber(radians * 180.0 / std::numbers::pi));
             }
             {
                 QSignalBlocker blocker(m_annotation_scale_edit);
                 const auto instance_scale = selected_annotation_label.has_value()
                                                 ? selected_annotation_label->placement.scale
                                                 : selected_annotation_symbol->placement.scale;
-                m_annotation_scale_edit->setText(QString::number(instance_scale, 'g', 17));
+                m_annotation_scale_edit->setText(formatCleanNumber(instance_scale));
             }
             m_symbol_width_original.clear();
             m_symbol_depth_original.clear();
@@ -69480,8 +70140,8 @@ private:
             }
             {
                 QSignalBlocker blocker(m_annotation_text_height_edit);
-                m_annotation_text_height_edit->setText(QString::number(
-                    annotation_style.text_height_metres * 1000.0, 'g', 17));
+                m_annotation_text_height_edit->setText(formatCleanNumber(
+                    annotation_style.text_height_metres * 1000.0));
             }
             {
                 QSignalBlocker blocker(m_annotation_stroke_color_edit);
@@ -70275,10 +70935,14 @@ private:
     // has no content and no tool or draft is active; an active command clears it.
     void refreshEmptyCanvasHint() {
         const bool busy = m_linework_drawing || m_boundary_session || m_pending_wall_start ||
-            !m_pending_opening_kind.isEmpty() || !m_pending_symbol_id.isEmpty() ||
-            !m_document->is_editable();
+            m_pending_rectangle_start || !m_pending_opening_kind.isEmpty() ||
+            !m_pending_symbol_id.isEmpty() || !m_document->is_editable();
         if (m_measurementCanvas) {
             m_measurementCanvas->setEmptyDrawingHint(busy ? QString{}
+                : m_creation_mode == DrawingMode::select
+                    ? QStringLiteral("Click or drag to select  •  Press W to draw walls")
+                : m_creation_mode == DrawingMode::rectangle
+                    ? QStringLiteral("Click two opposite corners to draw a 4-wall room")
                 : m_creation_mode == DrawingMode::measurement
                     ? QStringLiteral("Click to place the first area corner")
                 : m_creation_mode == DrawingMode::measured_lines
@@ -70303,6 +70967,8 @@ private:
         if (m_workspace == Workspace::measurement) {
             const auto intent = !m_pending_opening_kind.isEmpty()
                 ? QStringLiteral("Place %1").arg(m_pending_opening_kind)
+                : m_creation_mode == DrawingMode::select ? QStringLiteral("Select mode")
+                : m_creation_mode == DrawingMode::rectangle ? QStringLiteral("Rectangle room")
                 : m_creation_mode == DrawingMode::wall ? QStringLiteral("Wall mode")
                 : m_creation_mode == DrawingMode::measured_lines ? QStringLiteral("Measured lines")
                                                                : QStringLiteral("Measurement mode");
@@ -70968,7 +71634,7 @@ private:
                 state.pen_state == BoundaryPenState::down;
             if (state.phase == BoundaryAuthoringPhase::drawing && state.pen_state == BoundaryPenState::down &&
                 state.pointer && (state.pointer->x != preview.pen_position->x || state.pointer->y != preview.pen_position->y))
-                preview.rubber_band = Segment{*preview.pen_position, *state.pointer, 0};
+                preview.rubber_band = Segment{*preview.pen_position, *state.pointer, m_tentative_sweep_radians};
             if (m_drawing_alignment) preview.rubber_band = m_drawing_alignment->segment;
             if (state.phase == BoundaryAuthoringPhase::awaiting_dimension && state.pointer && state.pending_dimension) {
                 const auto edge = std::find_if(chain.segments.begin(), chain.segments.end(), [&](const auto& item) {
@@ -72086,7 +72752,7 @@ private:
         std::optional<json> selected;
         for (const auto& row:clone.roof.properties.at("roof_openings")) {
             if (!row.is_object() || !row.contains("id") || !row.at("id").is_string())
-                throw std::invalid_argument("Clipboard roof opening roster is invalid.");
+                throw std::invalid_argument("Clipboard roof opening list is invalid.");
             if (row.at("id")==clone.opening_id) {
                 if (selected) throw std::invalid_argument("Clipboard skylight identity is duplicated.");
                 selected=row;
@@ -73150,7 +73816,43 @@ private:
             return;
         }
         if (m_tool == CanvasTool::select) {
-
+            if (!ordinaryArchitecturalWallDrawing() && !siteCanvas(m_architecturalCanvas) &&
+                m_creation_mode == DrawingMode::select) {
+                (void)selectEntity({}, false);
+                return;
+            }
+            if (!ordinaryArchitecturalWallDrawing() && !siteCanvas(m_architecturalCanvas) &&
+                m_creation_mode == DrawingMode::rectangle) {
+                if (!m_document->is_editable()) {
+                    setError(QStringLiteral("The current document is read-only."));
+                    return;
+                }
+                if (!m_pending_rectangle_start) {
+                    (void)selectEntity({}, false);
+                    m_pending_rectangle_start = point;
+                    m_last_cursor = point;
+                    refreshActions();
+                    owner->statusBar()->showMessage(
+                        QStringLiteral("Rectangle corner 1 recorded  •  click the opposite corner or press Esc"));
+                    return;
+                }
+                const auto a = *m_pending_rectangle_start;
+                const auto b = point;
+                m_pending_rectangle_start.reset();
+                m_measurementCanvas->setBoundaryPreview({});
+                m_architecturalCanvas->setBoundaryPreview({});
+                if (std::abs(b.x - a.x) <= 0.05 || std::abs(b.y - a.y) <= 0.05) {
+                    setError(QStringLiteral("Rectangle width and height must exceed 0.05 m (2 in)."));
+                    return;
+                }
+                WallChainMeasurementCompletion completion;
+                if (createPhysicalWallRectangle(a, b, QStringLiteral("interior"), &completion)) {
+                    (void)selectEntity({}, false);
+                    showWallChainMeasurementCompletion(completion);
+                }
+                refresh();
+                return;
+            }
             if (!ordinaryArchitecturalWallDrawing() && !siteCanvas(m_architecturalCanvas) && m_creation_mode == DrawingMode::measured_lines) {
                 if (!beginMeasurementLinework()) return;
             } else if (!ordinaryArchitecturalWallDrawing() && !siteCanvas(m_architecturalCanvas) && m_creation_mode == DrawingMode::measurement) {
@@ -73187,7 +73889,12 @@ private:
                 case BoundaryAuthoringPhase::awaiting_anchor:
                     (void)candidate.anchor(point); break;
                 case BoundaryAuthoringPhase::drawing: {
-                    (void)candidate.add_line_to(point);
+                    if (std::abs(m_tentative_sweep_radians) > 1e-6) {
+                        (void)candidate.add_arc_chord_angle(point, m_tentative_sweep_radians);
+                    } else {
+                        (void)candidate.add_line_to(point);
+                    }
+                    m_tentative_sweep_radians = 0.0;
                     // Clicking the original node closes an eligible chain
                     // (FB-001); Enter remains the keyboard equivalent.
                     const auto chain = candidate.active_chain();
@@ -73298,10 +74005,11 @@ private:
                     const bool measure_workspace=m_workspace==Workspace::measurement;
                     const auto closing_chain=closes && measure_workspace
                         ? std::optional<QStringList>{liveWallChainOwners(source)} : std::nullopt;
-                    id = createPhysicalWall(Segment{*m_pending_wall_start, point, 0.0},
+                    id = createPhysicalWall(Segment{*m_pending_wall_start, point, m_tentative_sweep_radians},
                         QStringLiteral("interior"), expected_revision, std::move(original_input),
                         replay_context,json::object(),closing_chain,&measurement_completion,
                         measure_workspace && !closes);
+                    if (!id.isEmpty()) m_tentative_sweep_radians = 0.0;
                 } catch (const std::exception& error) {
                     setError(QStringLiteral("Wall chain: %1").arg(QString::fromUtf8(error.what())));
                     return;
@@ -73566,6 +74274,15 @@ private:
     }
 
     void cancelTool() {
+        m_tentative_sweep_radians = 0.0;
+        if (m_pending_rectangle_start) {
+            m_pending_rectangle_start.reset();
+            m_measurementCanvas->setBoundaryPreview({});
+            m_architecturalCanvas->setBoundaryPreview({});
+            refreshActions();
+            owner->statusBar()->showMessage(QStringLiteral("Rectangle drawing cancelled."), 2500);
+            return;
+        }
         if(m_armed_area_class) {cancelAreaClass();return;}
         if (m_linework_drawing) { finishMeasurementLinework(); return; }
         clearDrawingAlignment();
@@ -73828,8 +74545,14 @@ private:
                 !std::isfinite(segment.end.x) || !std::isfinite(segment.end.y)) continue;
             const auto x = segment.end.x-segment.start.x, y = segment.end.y-segment.start.y;
             const auto length = std::hypot(x,y);
-            if (!std::isfinite(length) || length <= tolerance ||
-                (vertical ? std::abs(x)/length : std::abs(y)/length) > 1e-9) continue;
+            if (!std::isfinite(length) || length <= tolerance) continue;
+            const bool axis_aligned = (vertical ? std::abs(x) / length : std::abs(y) / length) <= 1e-9;
+            const auto seg_dx = target.x - origin.x;
+            const auto seg_dy = target.y - origin.y;
+            const auto move_len = std::hypot(seg_dx, seg_dy);
+            const bool collinear_move = move_len > tolerance &&
+                std::abs((seg_dx * y - seg_dy * x) / (move_len * length)) <= 1e-6;
+            if (!axis_aligned && !collinear_move) continue;
             const auto on_segment = [&](Vec2 point) {
                 const auto px = point.x-segment.start.x, py = point.y-segment.start.y;
                 const auto along = (px*x+py*y)/length;
@@ -74317,8 +75040,95 @@ private:
         m_architecturalCanvas->setSnapEnabled(enabled);
     }
 
+    void setOrtho(bool enabled) {
+        m_ortho_enabled = enabled;
+        if (m_ortho_button) {
+            const QSignalBlocker blocker(m_ortho_button);
+            m_ortho_button->setChecked(enabled);
+        }
+        m_measurementCanvas->setOrthoEnabled(enabled);
+        m_architecturalCanvas->setOrthoEnabled(enabled);
+        owner->statusBar()->showMessage(
+            enabled ? QStringLiteral("Ortho lock enabled (F8)") : QStringLiteral("Ortho lock disabled (F8)"), 2000);
+    }
+
     void toggleGrid() { m_grid_button->setChecked(!m_grid_button->isChecked()); }
     void toggleSnap() { m_snap_button->setChecked(!m_snap_button->isChecked()); }
+    void toggleOrtho() { setOrtho(!m_ortho_enabled); }
+
+    bool stepBackActiveDrawing() {
+        if (m_pending_rectangle_start) {
+            m_pending_rectangle_start.reset();
+            m_measurementCanvas->setBoundaryPreview({});
+            m_architecturalCanvas->setBoundaryPreview({});
+            owner->statusBar()->showMessage(QStringLiteral("Rectangle start cleared."), 2000);
+            return true;
+        }
+        if (m_boundary_session) {
+            (void)undoCommand();
+            return true;
+        }
+        if (m_linework_drawing) {
+            if (!m_linework_drawing->model.edges.empty()) {
+                (void)undoCommand();
+                return true;
+            }
+            if (m_linework_drawing->has_anchor) {
+                m_linework_drawing->has_anchor = false;
+                m_tentative_sweep_radians = 0.0;
+                refreshLineworkPreview();
+                return true;
+            }
+        }
+        if (m_pending_wall_start) {
+            if (m_wall_chain_has_segments) {
+                (void)undoCommand();
+                return true;
+            }
+            finishWallChain();
+            return true;
+        }
+        return false;
+    }
+
+    bool nudgeSelectionByKeys(PlanCanvas* canvas, int dx, int dy, bool fine) {
+        if (!canvas || !m_document->is_editable() || m_selected_ids.isEmpty() ||
+            m_boundary_session || m_linework_drawing || m_pending_wall_start ||
+            m_pending_rectangle_start) {
+            return false;
+        }
+        const double step = fine
+            ? (m_metric_units ? 0.01 : 0.0254)
+            : (m_metric_units ? 0.1 : 0.1524);
+        return moveSelectionBy(m_selected_ids, {dx * step, dy * step}, canvas);
+    }
+
+    bool adjustTentativeCurveBow(double delta_radians) {
+        const bool wall_active = m_pending_wall_start.has_value() && m_tool == CanvasTool::wall;
+        const bool boundary_active = m_boundary_session.has_value() &&
+            m_boundary_session->phase() == BoundaryAuthoringPhase::drawing;
+        const bool linework_active = m_linework_drawing.has_value() && m_linework_drawing->has_anchor;
+        if (!wall_active && !boundary_active && !linework_active) return false;
+        if (delta_radians == 0.0) {
+            m_tentative_sweep_radians = 0.0;
+        } else {
+            const double limit = 1.5 * std::numbers::pi;
+            double next = std::clamp(m_tentative_sweep_radians + delta_radians, -limit, limit);
+            if (std::abs(next) < 0.01) next = 0.0;
+            m_tentative_sweep_radians = next;
+        }
+        if (wall_active) refreshWallPreview(m_last_cursor, false);
+        else if (boundary_active) refreshBoundaryPreview(false);
+        else if (linework_active) refreshLineworkPreview();
+        const double degrees = m_tentative_sweep_radians * 180.0 / std::numbers::pi;
+        owner->statusBar()->showMessage(
+            std::abs(degrees) < 0.1
+                ? QStringLiteral("Segment set to straight (use [ / ] or Alt+Wheel to curve)")
+                : QStringLiteral("Curve sweep: %1° (use [ / ] or Alt+Wheel, \\ resets straight)")
+                      .arg(QString::number(degrees, 'f', 0)),
+            3000);
+        return true;
+    }
     void setOverviewMap(bool enabled) {
         m_overview_map_enabled = enabled;
         m_measurementCanvas->setOverviewMapEnabled(enabled);
@@ -74327,6 +75137,8 @@ private:
     void toggleOverviewMap() { setOverviewMap(!m_overview_map_enabled); }
 
     void clearPreview(bool retire = true, bool preserve_drawing_input = false) {
+        m_tentative_sweep_radians = 0.0;
+        m_pending_rectangle_start.reset();
         clearRoofOpeningSelection();
         resetDrawingTravel();
         m_linework_drawing.reset();
@@ -74426,8 +75238,12 @@ private:
         }
         const auto length = std::hypot(end.x - m_pending_wall_start->x,
                                        end.y - m_pending_wall_start->y);
+        const double preview_length = std::abs(m_tentative_sweep_radians) > 1e-6 && length > 1e-9
+            ? segment_length(Segment{*m_pending_wall_start, end, m_tentative_sweep_radians})
+            : length;
         WallDraftPreview preview{*m_pending_wall_start, end, thickness,
-            length > 1e-9 ? PlanCanvas::drawingLengthText(length, m_metric_units) : QString{}};
+            preview_length > 1e-9 ? PlanCanvas::drawingLengthText(preview_length, m_metric_units) : QString{},
+            m_tentative_sweep_radians};
         m_measurementCanvas->setWallPreview(preview);
         if (siteCanvas(m_architecturalCanvas) && m_site_drawing_frame) {
             preview.start=site_presented_plan_point(preview.start,*m_site_drawing_frame);
@@ -75465,7 +76281,7 @@ private:
                                 const auto corner=parse_corner_window(entity);
                                 if (!capture.ordinary.contains(id_from(corner.wall_ids[0])) || !capture.ordinary.contains(id_from(corner.wall_ids[1])))
                                     throw std::invalid_argument("Select both corner-window walls to move the assembly vertically.");
-                            } else throw std::invalid_argument("Move the wall cohort separately from unrelated 3D objects.");
+                            } else throw std::invalid_argument("Move walls separately from unrelated 3D objects.");
                         }
                         auto prepared=prepareWallElevationProperties(*capture.source,properties,
                             properties.slabs.empty()?"Move walls vertically in 3D":"Move walls and floor slabs vertically in 3D");
@@ -75606,7 +76422,7 @@ private:
                     if (!capture->view || capture->view!=m_nativeModelView || !capture->view->isVisible() ||
                         !displayed || fullSnapshotDigest(*displayed)!=fullSnapshotDigest(*capture->source) ||
                         ordinarySelectionIDs()!=capture->ordinary || m_native_visible_ids!=capture->visible_ids)
-                        throw std::invalid_argument("The wall cohort or 3D view changed during room review.");
+                        throw std::invalid_argument("The selected walls or 3D view changed during room review.");
                 };
                 fence();
                 if (ready->result->no_op) { clearError();synchronizeNativeSelection();return true; }
@@ -79553,7 +80369,7 @@ private:
             editing
                 ? QStringLiteral("Change the wall's endpoints or defining angle, arc length, or arc height. "
                                  "Review the current and proposed connected geometry before applying.")
-                : QStringLiteral("Create an analytical circular wall from two model-space endpoints. "
+                : QStringLiteral("Create a circular arc wall from two plan endpoints. "
                                  "Choose a sweep angle, arc length, or arc height; signed angles and heights follow the chord orientation, "
                                  "and a signed arc length selects clockwise orientation."),
             &dialog);
@@ -79639,7 +80455,7 @@ private:
         const auto initial_construction_index = construction->findData(initial_construction);
         construction->setCurrentIndex(initial_construction_index < 0 ? 0 : initial_construction_index);
         construction->setToolTip(QStringLiteral(
-            "Choose the analytical definition for the endpoint chord"));
+            "Choose how to define the curve between the endpoints"));
         auto* sweep = new QLineEdit(&dialog);
         sweep->setObjectName(QStringLiteral("curvedWallSweep"));
         sweep->setText(initial_sweep);
@@ -81301,7 +82117,10 @@ private:
     bool m_metric_units{false};
     bool m_grid_enabled{true};
     bool m_snap_enabled{true};
+    bool m_ortho_enabled{false};
     bool m_overview_map_enabled{true};
+    std::optional<Vec2> m_pending_rectangle_start;
+    double m_tentative_sweep_radians{0.0};
     // Startup defaults from Edit > Preferences (QSettings "preferences/").
     Preferences m_preferences{Preferences::defaults()};
     bool m_refreshing{false};
@@ -81309,7 +82128,7 @@ private:
     QString m_active_layer_id;
     QComboBox* m_drawing_mode_combo{};
     // Toolbar draw-mode buttons, indexed by DrawingMode.
-    std::array<QAction*, 3> m_drawing_mode_actions{};
+    std::array<QAction*, 5> m_drawing_mode_actions{};
     // Left panel: tab shell, library page stack and navigator kind groups
     // keyed by "<layer id>\n<kind key>".
     QTabWidget* m_sidebar_tabs{};
@@ -81643,6 +82462,7 @@ private:
     QTabWidget* m_workspaceTabs{};
     PlanCanvas* m_measurementCanvas{};
     PlanCanvas* m_architecturalCanvas{};
+    QWidget* m_nativeModelPane{};
     visualization::NativeModelView* m_nativeModelView{};
     visualization::NativeModelView::VisibleEntityIds m_native_visible_ids;
     std::weak_ptr<Document> m_native_geometry_document;
@@ -81810,7 +82630,9 @@ private:
     QLineEdit* m_annotation_font_edit{};
     QLineEdit* m_annotation_text_height_edit{};
     QComboBox* m_annotation_alignment_combo{};
+    QWidget* m_annotation_stroke_color_row{};
     QLineEdit* m_annotation_stroke_color_edit{};
+    QWidget* m_annotation_fill_color_row{};
     QLineEdit* m_annotation_fill_color_edit{};
     QCheckBox* m_annotation_bold_check{};
     QCheckBox* m_annotation_italic_check{};
@@ -81836,8 +82658,12 @@ private:
     QComboBox* m_selection_filter_combo{};
     QToolButton* m_grid_button{};
     QToolButton* m_snap_button{};
+    QToolButton* m_ortho_button{};
     QToolButton* m_fit_button{};
     QToolButton* m_overview_button{};
+    QAction* m_rotate_90_action{};
+    QAction* m_mirror_h_action{};
+    QAction* m_mirror_v_action{};
     QAction* m_new_action{};
     QAction* m_open_action{};
     QAction* m_recover_action{};

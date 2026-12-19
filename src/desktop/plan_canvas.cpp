@@ -2374,29 +2374,65 @@ void PlanCanvas::renderSceneWithTransform(QPainter& painter, const QRectF& viewp
             const auto length = std::hypot(dx, dy);
             if (std::isfinite(length) && length > 1e-9 &&
                 std::isfinite(wall.thickness_metres) && wall.thickness_metres > 0.0) {
-                const Vec2 normal{-dy * wall.thickness_metres / (2.0 * length),
-                                   dx * wall.thickness_metres / (2.0 * length)};
-                const std::array<Vec2, 4> corners{{
-                    {wall.start.x + normal.x, wall.start.y + normal.y},
-                    {wall.end.x + normal.x, wall.end.y + normal.y},
-                    {wall.end.x - normal.x, wall.end.y - normal.y},
-                    {wall.start.x - normal.x, wall.start.y - normal.y}}};
-                QPainterPath footprint;
-                footprint.moveTo(corners.front().x, corners.front().y);
-                for (std::size_t index = 1; index < corners.size(); ++index)
-                    footprint.lineTo(corners[index].x, corners[index].y);
-                footprint.closeSubpath();
                 QPen outline(QColor(37, 99, 235), 1.8,
                              Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
                 outline.setCosmetic(true);
-                painter.setPen(outline);
-                painter.setBrush(QColor(37, 99, 235, 42));
-                painter.drawPath(footprint);
                 QPen centerline(QColor(37, 99, 235, 225), 0.0, Qt::DashLine);
-                painter.setPen(centerline);
-                painter.setBrush(Qt::NoBrush);
-                painter.drawLine(QPointF(wall.start.x, wall.start.y),
-                                 QPointF(wall.end.x, wall.end.y));
+                if (std::abs(wall.sweep_radians) > 1e-6 &&
+                    std::abs(wall.sweep_radians) < 2.0 * std::numbers::pi - 1e-4) {
+                    const double half_sweep = wall.sweep_radians * 0.5;
+                    const double sin_half = std::sin(half_sweep);
+                    const double radius = std::abs(length / (2.0 * sin_half));
+                    const double half_t = wall.thickness_metres * 0.5;
+                    if (std::isfinite(radius) && radius > half_t + 1e-4) {
+                        const double signed_offset = (length * 0.5) / std::tan(half_sweep);
+                        const Vec2 center{(wall.start.x + wall.end.x) * 0.5 - dy / length * signed_offset,
+                                          (wall.start.y + wall.end.y) * 0.5 + dx / length * signed_offset};
+                        const double start_angle = std::atan2(wall.start.y - center.y, wall.start.x - center.x);
+                        const double r_out = radius + half_t;
+                        const double r_in = radius - half_t;
+                        const auto pt = [&](double r, double t) {
+                            const double a = start_angle + wall.sweep_radians * t;
+                            return Vec2{center.x + r * std::cos(a), center.y + r * std::sin(a)};
+                        };
+                        const Segment outer_arc{pt(r_out, 0.0), pt(r_out, 1.0), wall.sweep_radians};
+                        const Segment inner_arc{pt(r_in, 1.0), pt(r_in, 0.0), -wall.sweep_radians};
+                        const Boundary ring{
+                            outer_arc,
+                            Segment{outer_arc.end, inner_arc.start, 0.0},
+                            inner_arc,
+                            Segment{inner_arc.end, outer_arc.start, 0.0}};
+                        QPainterPath footprint;
+                        append_boundary_strokes(footprint, ring);
+                        footprint.closeSubpath();
+                        painter.setPen(outline);
+                        painter.setBrush(QColor(37, 99, 235, 42));
+                        painter.drawPath(footprint);
+                        painter.setPen(centerline);
+                        painter.setBrush(Qt::NoBrush);
+                        drawSegment(painter, Segment{wall.start, wall.end, wall.sweep_radians});
+                    }
+                } else {
+                    const Vec2 normal{-dy * wall.thickness_metres / (2.0 * length),
+                                       dx * wall.thickness_metres / (2.0 * length)};
+                    const std::array<Vec2, 4> corners{{
+                        {wall.start.x + normal.x, wall.start.y + normal.y},
+                        {wall.end.x + normal.x, wall.end.y + normal.y},
+                        {wall.end.x - normal.x, wall.end.y - normal.y},
+                        {wall.start.x - normal.x, wall.start.y - normal.y}}};
+                    QPainterPath footprint;
+                    footprint.moveTo(corners.front().x, corners.front().y);
+                    for (std::size_t index = 1; index < corners.size(); ++index)
+                        footprint.lineTo(corners[index].x, corners[index].y);
+                    footprint.closeSubpath();
+                    painter.setPen(outline);
+                    painter.setBrush(QColor(37, 99, 235, 42));
+                    painter.drawPath(footprint);
+                    painter.setPen(centerline);
+                    painter.setBrush(Qt::NoBrush);
+                    painter.drawLine(QPointF(wall.start.x, wall.start.y),
+                                     QPointF(wall.end.x, wall.end.y));
+                }
             }
         }
         // Snap glyphs and their name are input feedback: show them while a
@@ -2428,6 +2464,19 @@ void PlanCanvas::renderSceneWithTransform(QPainter& painter, const QRectF& viewp
                 const QPointF at(snap.point.x, snap.point.y);
                 if (snap.kind == SnapKind::endpoint) {
                     painter.drawRect(QRectF(at.x() - radius, at.y() - radius, 2.0 * radius, 2.0 * radius));
+                } else if (snap.kind == SnapKind::midpoint) {
+                    QPolygonF triangle;
+                    triangle << QPointF(at.x(), at.y() + radius)
+                             << QPointF(at.x() - radius, at.y() - radius)
+                             << QPointF(at.x() + radius, at.y() - radius);
+                    painter.drawPolygon(triangle);
+                } else if (snap.kind == SnapKind::intersection) {
+                    painter.drawLine(QPointF(at.x() - radius, at.y() - radius), QPointF(at.x() + radius, at.y() + radius));
+                    painter.drawLine(QPointF(at.x() - radius, at.y() + radius), QPointF(at.x() + radius, at.y() - radius));
+                    painter.drawRect(QRectF(at.x() - radius * 0.55, at.y() - radius * 0.55, radius * 1.1, radius * 1.1));
+                } else if (snap.kind == SnapKind::arc_center) {
+                    painter.drawEllipse(at, radius, radius);
+                    painter.drawEllipse(at, radius * 0.28, radius * 0.28);
                 } else if (snap.kind == SnapKind::perpendicular) {
                     painter.drawLine(QPointF(at.x() - radius, at.y() - radius), QPointF(at.x() - radius, at.y() + radius));
                     painter.drawLine(QPointF(at.x() - radius, at.y() - radius), QPointF(at.x() + radius, at.y() - radius));
@@ -2443,6 +2492,9 @@ void PlanCanvas::renderSceneWithTransform(QPainter& painter, const QRectF& viewp
                 QString cue;
                 switch (snap.kind) {
                 case SnapKind::endpoint: cue = QStringLiteral("Endpoint"); break;
+                case SnapKind::midpoint: cue = QStringLiteral("Midpoint"); break;
+                case SnapKind::intersection: cue = QStringLiteral("Intersection"); break;
+                case SnapKind::arc_center: cue = QStringLiteral("Center"); break;
                 case SnapKind::on_wall: cue = QStringLiteral("Wall centerline"); break;
                 case SnapKind::on_boundary: cue = QStringLiteral("On boundary"); break;
                 case SnapKind::wall_face:
@@ -4209,15 +4261,31 @@ void PlanCanvas::pointerPress(QPointF position, Qt::MouseButton button,
         return;
     }
     const bool control = modifiers.testFlag(Qt::ControlModifier);
+    bool shift_additive = false;
+    if (!control && modifiers.testFlag(Qt::ShiftModifier) &&
+        selectionInteractionEnabled() && !m_wall_preview && m_boundary_preview.empty() &&
+        !m_boundary_draft_preview && m_area_class_caption.isEmpty() &&
+        selectionHandleAt(position, QRectF(rect())) == SelectionHandle::none &&
+        !openingWidthHandleAt(position, QRectF(rect())).has_value() &&
+        !vertexHandleAt(position, QRectF(rect())).has_value() &&
+        !selectionFrameContains(position, QRectF(rect()))) {
+        const auto hit = hitTest(position);
+        const bool unselected_hit = !hit.isEmpty() && !selectedIds().contains(hit);
+        const bool unselected_roof_child = [&] {
+            const auto child = roofOpeningAt(position);
+            return child && !roofOpeningSelected(child->target);
+        }();
+        shift_additive = unselected_hit || unselected_roof_child || m_plain_left_drag_marquee;
+    }
     if (selectionInteractionEnabled() && !m_wall_preview && m_boundary_preview.empty() &&
         m_area_class_caption.isEmpty()) {
         const auto identity = labelPresentationAt(position);
         const auto label = identity ? labelPresentation(*identity) : std::nullopt;
         if (label && generated_area_callout(*label)) m_pressed_generated_label = identity;
     }
-    if (control) {
-        // A stationary Ctrl click retains the same press target as a plain
-        // click; sub-threshold motion across another hit cannot retarget it.
+    if (control || shift_additive) {
+        // Stationary Ctrl or Shift click retains the exact press target;
+        // sub-threshold motion across another hit never retargets selection.
         m_pressed_entity = hitTest(position);
         if (!m_pressed_generated_label)
             if (const auto child=roofOpeningAt(position)) m_pressed_roof_opening=child->target;
@@ -4578,6 +4646,14 @@ void PlanCanvas::pointerPress(QPointF position, Qt::MouseButton button,
         m_move_ids = retained_selection;
         captureOpeningMove(position);
         if (m_entities_move_started) m_entities_move_started(m_move_ids);
+    } else if (m_plain_left_drag_marquee && selectionInteractionEnabled() &&
+               !m_wall_preview && m_boundary_preview.empty() && !m_boundary_draft_preview &&
+               m_area_class_caption.isEmpty() && m_pressed_entity.isEmpty() && !inside_frame) {
+        m_left_gesture = LeftGesture::marquee;
+        m_selection_start = position;
+        m_selection_end = position;
+        m_selection_dragging = false;
+        m_selection_additive = false;
     } else {
         m_left_gesture = LeftGesture::canvas_pan;
         m_pan_start = position;
@@ -9402,6 +9478,12 @@ void PlanCanvas::wheelEvent(QWheelEvent* event) {
     // scrolling uses the same continuous detent scale in logical coordinates.
     const auto delta = event->angleDelta().y() != 0 ? event->angleDelta().y() : event->pixelDelta().y();
     const auto steps = static_cast<double>(delta) / 120.0;
+    if (steps != 0.0 && event->modifiers().testFlag(Qt::AltModifier) &&
+        m_tentative_bulge_adjust_requested &&
+        m_tentative_bulge_adjust_requested(steps * (std::numbers::pi / 12.0))) {
+        event->accept();
+        return;
+    }
     if (steps != 0.0) {
         zoomBy(std::pow(1.18, steps), event->position());
     } else {
@@ -9454,6 +9536,43 @@ void PlanCanvas::keyPressEvent(QKeyEvent* event) {
             if (dx || dy) consumed = m_drawing_travel_requested(dx, dy);
         }
         if (consumed) { event->accept(); return; }
+    }
+    if (hasFocus() && !selectedIds().isEmpty() && drawingCommandIdle() &&
+        !m_point_placement_requested && m_selection_nudge_requested &&
+        (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::ShiftModifier)) {
+        int dx = 0, dy = 0;
+        switch (event->key()) {
+        case Qt::Key_Right: dx = 1; break;
+        case Qt::Key_Left: dx = -1; break;
+        case Qt::Key_Up: dy = 1; break;
+        case Qt::Key_Down: dy = -1; break;
+        default: break;
+        }
+        if ((dx != 0 || dy != 0) &&
+            m_selection_nudge_requested(dx, dy, event->modifiers() == Qt::ShiftModifier)) {
+            event->accept();
+            return;
+        }
+    }
+    if (hasFocus() && event->key() == Qt::Key_Backspace && !event->isAutoRepeat() &&
+        event->modifiers() == Qt::NoModifier && drawingCommandIdle() &&
+        !m_point_placement_requested && m_drawing_backspace_requested &&
+        m_drawing_backspace_requested()) {
+        event->accept();
+        return;
+    }
+    if (hasFocus() && drawingCommandIdle() && !m_point_placement_requested &&
+        !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) &&
+        m_tentative_bulge_adjust_requested &&
+        (event->key() == Qt::Key_BracketLeft || event->key() == Qt::Key_BracketRight ||
+         event->key() == Qt::Key_Backslash)) {
+        const double step = event->key() == Qt::Key_Backslash
+            ? 0.0
+            : (event->key() == Qt::Key_BracketLeft ? (std::numbers::pi / 12.0) : -(std::numbers::pi / 12.0));
+        if (m_tentative_bulge_adjust_requested(step)) {
+            event->accept();
+            return;
+        }
     }
     if ((event->key() == Qt::Key_H || event->key() == Qt::Key_V) &&
         hasFocus() && event->modifiers() == Qt::NoModifier && !event->isAutoRepeat() &&
@@ -9878,7 +9997,7 @@ void PlanCanvas::setRawPointInput(bool enabled) {
 }
 
 PlanCanvas::SnapResult PlanCanvas::snapResult(QPointF screen_point) const {
-    const auto raw = toModel(screen_point, rect());
+    auto raw = toModel(screen_point, rect());
     // The same fine-placement modifier applies to new nodes and existing grips.
     // Closing the original anchor remains an explicit inputPoint operation.
     if (m_raw_point_input || !m_snap_enabled || m_placement_modifiers.testFlag(Qt::ShiftModifier))
@@ -9888,6 +10007,14 @@ PlanCanvas::SnapResult PlanCanvas::snapResult(QPointF screen_point) const {
         return {snapped(raw), SnapKind::none, {}, {}};
     }
     const auto origin=drawingOrigin();
+    const bool ortho_active = m_ortho_enabled && origin.has_value();
+    if (ortho_active) {
+        const double adx = std::abs(raw.x - origin->x);
+        const double ady = std::abs(raw.y - origin->y);
+        if (adx >= ady) raw.y = origin->y;
+        else raw.x = origin->x;
+        screen_point = toScreen(raw, rect());
+    }
     const auto length_snap=[&](SnapResult result) {
         if (!origin) return result;
         const auto length=distance(*origin,result.point);
@@ -9902,12 +10029,17 @@ PlanCanvas::SnapResult PlanCanvas::snapResult(QPointF screen_point) const {
     };
     SnapResult grid_result{snapped(raw), SnapKind::grid, {}, {}};
     if (origin) grid_result=length_snap({raw,SnapKind::length,origin,{}});
-    if (std::hypot(grid_result.point.x - raw.x, grid_result.point.y - raw.y) * m_scale < 0.5)
+    if (ortho_active) {
+        grid_result.kind = SnapKind::alignment;
+        grid_result.anchor = *origin;
+        grid_result.guide = Segment{*origin, grid_result.point, 0.0};
+    } else if (std::hypot(grid_result.point.x - raw.x, grid_result.point.y - raw.y) * m_scale < 0.5)
         grid_result.kind = SnapKind::none;
     if (!m_wall_snap_enabled || m_vertex_move_handle || m_opening_width_handle)
         return grid_result;
 
     constexpr double snap_radius_pixels = 12.0;
+    constexpr double secondary_point_snap_radius_pixels = 6.0;
     const auto screen_distance = [&](Vec2 candidate) {
         return QLineF(screen_point, toScreen(candidate, rect())).length();
     };
@@ -9915,13 +10047,20 @@ PlanCanvas::SnapResult PlanCanvas::snapResult(QPointF screen_point) const {
         SnapResult result;
         double distance{std::numeric_limits<double>::infinity()};
     };
-    Candidate endpoint, on_wall, axis_intersection, perpendicular, alignment;
+    Candidate endpoint, intersection, midpoint, arc_center, on_wall, axis_intersection, perpendicular, alignment;
     const auto consider = [&](Candidate& best, Vec2 candidate, SnapKind kind,
                               std::optional<Vec2> anchor = std::nullopt,
-                              std::optional<Segment> guide = std::nullopt) {
+                              std::optional<Segment> guide = std::nullopt,
+                              double max_radius_pixels = 12.0) {
         if (!std::isfinite(candidate.x) || !std::isfinite(candidate.y)) return;
+        if (ortho_active) {
+            const bool horizontal = std::abs(raw.y - origin->y) <= 1e-9;
+            if (horizontal ? std::abs(candidate.y - origin->y) > 1e-6
+                           : std::abs(candidate.x - origin->x) > 1e-6)
+                return;
+        }
         const auto distance = screen_distance(candidate);
-        if (distance <= snap_radius_pixels && distance < best.distance) {
+        if (distance <= max_radius_pixels && distance < best.distance) {
             best.result = {candidate, kind, anchor, guide};
             best.distance = distance;
         }
@@ -9956,9 +10095,28 @@ PlanCanvas::SnapResult PlanCanvas::snapResult(QPointF screen_point) const {
     // with a nearby point that leaves a small gap.
     if (std::isfinite(endpoint.distance)) return endpoint.result;
 
+    std::vector<Segment> nearby_segments;
+    nearby_segments.reserve(32);
     const auto consider_baseline = [&](const CanvasEntity& entity, const Segment& baseline) {
         try {
             const auto length = segment_length(baseline);
+            if (length > 1e-6) {
+                const auto mid = point_at_host_station(baseline, length * 0.5);
+                consider(midpoint, mid, SnapKind::midpoint, mid, std::nullopt, secondary_point_snap_radius_pixels);
+                if (std::abs(baseline.sweep_radians) > 1e-6) {
+                    const double dx = baseline.end.x - baseline.start.x;
+                    const double dy = baseline.end.y - baseline.start.y;
+                    const double chord = std::hypot(dx, dy);
+                    const double half_sweep = baseline.sweep_radians * 0.5;
+                    if (chord > 1e-9 && std::abs(std::sin(half_sweep)) > 1e-9) {
+                        const double offset = (chord * 0.5) / std::tan(half_sweep);
+                        const Vec2 center{(baseline.start.x + baseline.end.x) * 0.5 - dy / chord * offset,
+                                          (baseline.start.y + baseline.end.y) * 0.5 + dx / chord * offset};
+                        consider(arc_center, center, SnapKind::arc_center, center, std::nullopt, secondary_point_snap_radius_pixels);
+                    }
+                }
+                if (nearby_segments.size() < 48) nearby_segments.push_back(baseline);
+            }
             const auto station = std::clamp(
                 project_host_station(baseline, raw, length * 0.5), 0.0, length);
             const auto candidate = point_at_host_station(baseline, station);
@@ -9982,6 +10140,23 @@ PlanCanvas::SnapResult PlanCanvas::snapResult(QPointF screen_point) const {
             for (const auto& baseline : entity.snap_segments)
                 consider_baseline(entity, baseline);
     }
+    for (std::size_t i = 0; i < nearby_segments.size(); ++i) {
+        for (std::size_t j = i + 1; j < nearby_segments.size(); ++j) {
+            try {
+                const auto hit = segment_intersection(nearby_segments[i], nearby_segments[j]);
+                if (hit.kind == SegmentIntersectionKind::proper || hit.kind == SegmentIntersectionKind::touch) {
+                    for (const auto& pt : hit.points) {
+                        consider(intersection, pt, SnapKind::intersection, pt);
+                    }
+                }
+            } catch (const std::exception&) {
+                // Skip degenerate segments during intersection snapping.
+            }
+        }
+    }
+    if (std::isfinite(intersection.distance)) return intersection.result;
+    if (std::isfinite(midpoint.distance) && midpoint.distance <= arc_center.distance) return midpoint.result;
+    if (std::isfinite(arc_center.distance)) return arc_center.result;
     if (std::isfinite(on_wall.distance)) return on_wall.result;
 
     // Endpoint and wall-segment alignment guides keep chained wall corners
@@ -10155,6 +10330,7 @@ QStringList PlanCanvas::rectangleHits(const QRectF& rectangle, bool crossing) co
 }
 
 bool PlanCanvas::matchesSelectionType(const QString& type) const {
+    if (type == QStringLiteral("area_separator")) return false;
     if (m_selection_filter == CanvasSelectionFilter::all) return true;
     if (type == QStringLiteral("boundary") || type == QStringLiteral("measurement_boundary") ||
         type == QStringLiteral("room_boundary") || type == QStringLiteral("room"))
@@ -10820,6 +10996,7 @@ QString PlanCanvas::hitTest(QPointF point, bool filtered, QStringList* overlappi
     for (std::size_t index = 0; index < candidate_count; ++index) {
         const auto entity_index = candidates ? (*candidates)[index] : index;
         const auto& entity = m_entities[entity_index];
+        if (entity.type == QStringLiteral("area_separator")) continue;
         if (filtered && !matchesSelectionType(entity.type)) continue;
         auto entity_best = std::numeric_limits<double>::max();
         bool entity_interior = false;

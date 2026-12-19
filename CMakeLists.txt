@@ -1255,6 +1255,7 @@ if(SKETCH_BUILD_DESKTOP)
     src/desktop/assembly_directional_resize_authoring.cpp
     src/desktop/assembly_profile_topology_authoring.cpp
     src/desktop/drawing_input_panel.cpp src/desktop/area_class_palette.cpp
+    src/desktop/area_exterior_styling.cpp src/desktop/bulk_presentation_dialog.cpp
     src/desktop/left_panel.cpp)
   target_link_libraries(sketch_desktop PUBLIC sketch_text_library)
   target_link_libraries(sketch_desktop PUBLIC sketch_floor_reference)

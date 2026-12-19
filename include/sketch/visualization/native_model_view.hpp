@@ -8,7 +8,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdint>
 #include <array>
 #include <functional>
 #include <map>
@@ -30,6 +29,15 @@ namespace sketch {
 class DocumentSnapshot;
 
 namespace visualization {
+
+enum class NativeCameraPreset {
+    iso,
+    top,
+    front,
+    back,
+    left,
+    right,
+};
 
 struct NativeRoofOpeningTarget {
     QString roof_id;
@@ -100,6 +108,13 @@ public:
     // start their own admission.
     std::function<bool(bool starting)> onSceneInputRequested;
     void fitAll();
+    void setCameraPreset(NativeCameraPreset preset);
+    void setPerspectiveProjection(bool enabled);
+    [[nodiscard]] bool perspectiveProjection() const noexcept;
+    void setWireframeMode(bool enabled);
+    [[nodiscard]] bool wireframeMode() const noexcept;
+    void setHideRoofs(bool hidden);
+    [[nodiscard]] bool hideRoofs() const noexcept;
     // Viewport background; follows the workspace canvas theme token.
     void setBackgroundColor(const QColor& color);
     [[nodiscard]] QColor backgroundColor() const;

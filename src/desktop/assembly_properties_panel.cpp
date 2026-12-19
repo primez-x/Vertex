@@ -752,7 +752,7 @@ public:
                     auto initialized = *selected.profiles;
                     for (auto& profile : initialized) initialize_topology(profile, selected.type->profiles);
                     (void)validate_assembly_profiles(initialized);
-                    require(initialized.size() == collection_ptr->profiles.size(), "The captured own-profile roster changed.");
+                    require(initialized.size() == collection_ptr->profiles.size(), "The selected component profile list changed.");
                     for (std::size_t i = 0; i < initialized.size(); ++i) {
                         collection_ptr->profiles[i].draft = std::move(initialized[i]);
                         collection_ptr->profiles[i].summary->setText(profile_summary(collection_ptr->profiles[i].draft));
@@ -1141,7 +1141,7 @@ public:
                 intent.profile_geometry.value = collection ? profile_draft(*collection) : *selected.profiles;
                 if (collection && collection->initialize_profile_topology) {
                     const auto& proposed = *intent.profile_geometry.value;
-                    require(proposed.size() == selected.profiles->size(), "Pending edge identities must retain the captured own-profile roster.");
+                    require(proposed.size() == selected.profiles->size(), "Pending edge identities must match the selected profile list.");
                     for (std::size_t i = 0; i < proposed.size(); ++i) {
                         auto expected = (*selected.profiles)[i];
                         if (!expected.topology) expected.topology = collection->profiles[i].draft.topology;

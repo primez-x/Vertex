@@ -1697,13 +1697,13 @@ PhaseWallCanvasProjection project_phase_wall_canvas(const DocumentSnapshot& sour
                         return row.id==std::get<2>(key);
                     })) continue;
                 if (!overlay_owner.empty() && overlay_owner!=std::get<0>(key))
-                    throw std::invalid_argument("Coordinated canvas saved overlay carrier is ambiguous.");
+                    throw std::invalid_argument("Saved view overlay owner is ambiguous.");
                 overlay_owner=std::get<0>(key);
             }
         }
         if (overlay_owner.empty() && standalone_component_overlays) {
-            // An omitted carrier needs an exact captured source overlay in the
-            // actual saved view. A matching view spelling alone is no proof.
+            // An omitted owner needs an exact captured source overlay in the
+            // actual saved view. A matching view spelling alone is not enough.
             for (const auto& [id,entity]:source.entities()) {
                 if (entity.type!=kSheetViewEntityType) continue;
                 const auto model=decode_sheet_view_entity(entity);
@@ -1715,41 +1715,41 @@ PhaseWallCanvasProjection project_phase_wall_canvas(const DocumentSnapshot& sour
                         std::find(view->overlays.begin(),view->overlays.end(),row)!=view->overlays.end();
                 })) continue;
                 if (!overlay_owner.empty() && overlay_owner!=id)
-                    throw std::invalid_argument("Phase wall canvas component dimension carrier is ambiguous.");
+                    throw std::invalid_argument("Component dimension overlay owner is ambiguous.");
                 overlay_owner=id;
             }
             if (overlay_owner.empty())
-                throw std::invalid_argument("Phase wall canvas component dimension has no actual saved carrier.");
+                throw std::invalid_argument("Component dimension overlay has no saved view owner.");
         }
         if (!overlay_owner.empty()) {
             if (standalone_component_overlays) {
                 const auto saved=source.entities().find(overlay_owner);
                 if (saved==source.entities().end() || saved->second.id!=overlay_owner || saved->second.type!=kSheetViewEntityType)
-                    throw std::invalid_argument("Phase wall canvas component dimension lost its actual source carrier.");
+                    throw std::invalid_argument("Component dimension overlay lost the saved source view.");
                 const auto model=decode_sheet_view_entity(saved->second);
                 const auto view=std::find_if(model.views().begin(),model.views().end(),[&](const auto& value) {
                     return value.id==view_context->view_id;
                 });
                 if (view==model.views().end())
-                    throw std::invalid_argument("Phase wall canvas component dimension lost its actual source view.");
+                    throw std::invalid_argument("Component dimension overlay lost the source view.");
                 for (const auto& row:view->overlays) source_overlays.emplace(row.id,row);
             }
             const auto saved=stage.find(overlay_owner);
             if (saved==stage.end() || saved->second.id!=overlay_owner || saved->second.type!=kSheetViewEntityType)
-                throw std::invalid_argument("Coordinated canvas lost its actual saved overlay carrier.");
+                throw std::invalid_argument("Saved view overlay owner is missing from the preview.");
             const auto model=decode_sheet_view_entity(saved->second);
             const auto view=std::find_if(model.views().begin(),model.views().end(),[&](const auto& value) {
                 return value.id==view_context->view_id;
             });
             if (view==model.views().end())
-                throw std::invalid_argument("Coordinated canvas lost its actual saved view.");
+                throw std::invalid_argument("Saved view is missing from the preview.");
             for (const auto& row:view->overlays) staged_overlays.emplace(row.id,row);
         }
     }
     std::map<std::string,std::pair<std::string,std::string>,std::less<>> staged_component_owners;
     for (const auto& [key,alias]:stage_embedded)
         if (!staged_component_owners.emplace(alias,key).second)
-            throw std::invalid_argument("Coordinated canvas has ambiguous staged component aliases.");
+            throw std::invalid_argument("Preview has duplicate component aliases.");
     if (view_context) for (const auto& overlay:view_context->overlays) {
         const bool standalone_component=standalone_component_overlay(overlay);
         if (overlay.kind!=SectionOverlayKind::dimension || !overlay.dimension_binding ||
@@ -1761,19 +1761,19 @@ PhaseWallCanvasProjection project_phase_wall_canvas(const DocumentSnapshot& sour
         if (standalone_component) {
             const auto captured_overlay=source_overlays.find(overlay.id);
             if (captured_overlay==source_overlays.end() || captured_overlay->second!=overlay)
-                throw std::invalid_argument("Phase wall canvas component dimension differs from its actual source overlay.");
+                throw std::invalid_argument("Component dimension overlay differs from the source view.");
             const auto found=staged_overlays.find(physical.replacement.original_to_proposed.at(overlay.id));
             const auto component=embedded.at(overlay.dimension_binding->object_id);
             const auto destination=physical.replacement.hosted_instance_original_to_proposed.at(component);
             if (found==staged_overlays.end() || found->second.kind!=SectionOverlayKind::dimension ||
                 !found->second.dimension_binding || !stage_embedded.contains(destination) ||
                 found->second.dimension_binding->object_id!=stage_embedded.at(destination))
-                throw std::invalid_argument("Phase wall canvas component dimension lost its exact copied overlay or target binding.");
+                throw std::invalid_argument("Component dimension overlay lost the copied target binding.");
             auto expected=overlay;expected.id=found->second.id;
             expected.object_id=proposed_id(expected.object_id);
             expected.dimension_binding->object_id=found->second.dimension_binding->object_id;
             if (found->second!=expected)
-                throw std::invalid_argument("Phase wall canvas component dimension changed beyond its admitted identity mapping.");
+                throw std::invalid_argument("Component dimension overlay changed unexpectedly during preview.");
             staged=&found->second;
         }
         if (coordinated && !staged_overlays.empty()) {

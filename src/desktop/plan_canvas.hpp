@@ -422,6 +422,7 @@ struct WallDraftPreview {
     Vec2 end{};
     double thickness_metres{0.14};
     QString dimension_text;
+    double sweep_radians{0.0};
 };
 
 // Model-authorized alignment choices for the active drawing session. These
@@ -513,6 +514,14 @@ public:
     [[nodiscard]] double angleSnapDegrees() const noexcept { return m_angle_snap_degrees; }
     [[nodiscard]] double angleSnapRadians() const noexcept { return m_angle_snap_degrees * std::numbers::pi / 180.0; }
     void setWallSnapEnabled(bool enabled);
+    void setOrthoEnabled(bool enabled) {
+        if (m_ortho_enabled == enabled) return;
+        m_ortho_enabled = enabled;
+        update();
+    }
+    [[nodiscard]] bool orthoEnabled() const noexcept { return m_ortho_enabled; }
+    void setPlainLeftDragMarquee(bool enabled) { m_plain_left_drag_marquee = enabled; }
+    [[nodiscard]] bool plainLeftDragMarquee() const noexcept { return m_plain_left_drag_marquee; }
     // Hides the snap glyph and its name until the pointer next moves. Call
     // after a point is committed or a project opens.
     void clearSnapCue();
@@ -1100,6 +1109,15 @@ public:
     void setDrawingTextRequested(std::function<bool(const QString&)> callback);
     void setDraftUndoRequested(std::function<void()> callback);
     void setDraftRedoRequested(std::function<void()> callback);
+    void setDrawingBackspaceRequested(std::function<bool()> callback) {
+        m_drawing_backspace_requested = std::move(callback);
+    }
+    void setSelectionNudgeRequested(std::function<bool(int dx, int dy, bool fine)> callback) {
+        m_selection_nudge_requested = std::move(callback);
+    }
+    void setTentativeBulgeAdjustRequested(std::function<bool(double delta_radians)> callback) {
+        m_tentative_bulge_adjust_requested = std::move(callback);
+    }
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -1140,7 +1158,8 @@ private:
     void resetGesture();
     void resetTabletInput();
     void retireDisconnectedTablet();
-    enum class SnapKind { none, grid, length, endpoint, on_wall, on_boundary, alignment, perpendicular,
+    enum class SnapKind { none, grid, length, endpoint, midpoint, intersection, arc_center,
+                          on_wall, on_boundary, alignment, perpendicular,
                           wall_face, object_edge };
     struct SnapResult {
         Vec2 point{};
@@ -1644,6 +1663,8 @@ private:
     QString m_empty_drawing_hint;
     bool m_grid_enabled{true};
     bool m_snap_enabled{true};
+    bool m_ortho_enabled{false};
+    bool m_plain_left_drag_marquee{false};
     double m_angle_snap_degrees{45.0};
     bool m_wall_snap_enabled{false};
     bool m_snap_cue_cleared{false};
@@ -1975,6 +1996,9 @@ private:
     std::function<bool(const QString&)> m_drawing_text_requested;
     std::function<void()> m_draft_undo_requested;
     std::function<void()> m_draft_redo_requested;
+    std::function<bool()> m_drawing_backspace_requested;
+    std::function<bool(int, int, bool)> m_selection_nudge_requested;
+    std::function<bool(double)> m_tentative_bulge_adjust_requested;
 
     // Inline length editor (see setInlineLengthEditRequested).
     void updateInlineLengthEditorGeometry();

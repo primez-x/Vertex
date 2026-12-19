@@ -1048,7 +1048,7 @@ std::optional<PreparedNativeGeometry> prepare_native_geometry(
         if (geometry_entity.type == "corner_window") {
             const auto found = corner_host_shapes.find(host_id);
             if (found == corner_host_shapes.end())
-                throw std::invalid_argument("corner assembly host has no admitted active two-wall body");
+                throw std::invalid_argument("Corner assembly host lacks an active two-wall body");
             return found->second;
         }
         if (can_recognize_building_entity_type(geometry_entity.type)) {
@@ -1143,7 +1143,7 @@ std::optional<PreparedNativeGeometry> prepare_native_geometry(
                 if (geometry_entity.type == "corner_window") {
                     const auto receipt = corner_host_content.find(host->first);
                     if (receipt == corner_host_content.end() || !corner_host_shapes.contains(host->first))
-                        throw std::invalid_argument("corner assembly host has no admitted geometry receipt");
+                        throw std::invalid_argument("Corner assembly host lacks required geometry data");
                     content.append(receipt->second);
                     content.push_back('\0');
                 }

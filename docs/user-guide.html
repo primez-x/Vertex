@@ -3,1003 +3,277 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vertex user guide</title>
+  <title>Vertex User Guide</title>
   <style>
-    :root { color-scheme: light dark; font: 15px/1.55 "Segoe UI", sans-serif; }
-    body { max-width: 920px; margin: 0 auto; padding: 36px 42px 64px; color: #202733; background: #f7f9fb; }
-    @media (prefers-color-scheme: dark) { body { color: #e9edf2; background: #171b21; } }
-    h1 { margin: 0 0 8px; font-size: 30px; letter-spacing: -0.02em; }
-    h2 { margin: 30px 0 8px; font-size: 20px; }
+    :root {
+      color-scheme: light dark;
+      --bg: #f7f9fb;
+      --surface: #ffffff;
+      --ink: #1e2631;
+      --muted: #536071;
+      --border: #d0d8e2;
+      --accent: #1967a3;
+      --accent-soft: #e8f2fa;
+      --code-bg: #e5ebf1;
+      font: 15px/1.6 "Segoe UI", system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151920;
+        --surface: #1c222b;
+        --ink: #e8edf3;
+        --muted: #9aa7b8;
+        --border: #313b48;
+        --accent: #5aa9e6;
+        --accent-soft: #1b2f40;
+        --code-bg: #27303c;
+      }
+    }
+    body {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 32px 36px 72px;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    header { margin-bottom: 24px; border-bottom: 1px solid var(--border); padding-bottom: 16px; }
+    h1 { margin: 0 0 6px; font-size: 30px; letter-spacing: -0.02em; }
+    .subtitle { margin: 0; color: var(--muted); }
+    nav.toc {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin: 18px 0 28px;
+    }
+    nav.toc strong { display: block; margin-bottom: 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    nav.toc ul { margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 24px; }
+    nav.toc li { margin: 4px 0; }
+    nav.toc a { color: var(--accent); text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    h2 { margin: 34px 0 10px; font-size: 21px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+    h3 { margin: 20px 0 6px; font-size: 16px; color: var(--ink); }
     p { margin: 8px 0; }
-    code, kbd { padding: 1px 5px; border-radius: 4px; background: #e3e9ef; font-family: Consolas, monospace; }
-    @media (prefers-color-scheme: dark) { code, kbd { background: #2a333e; } }
-    table { width: 100%; border-collapse: collapse; margin: 12px 0 18px; }
-    th, td { padding: 8px 10px; border-bottom: 1px solid #cbd4de; text-align: left; vertical-align: top; }
-    @media (prefers-color-scheme: dark) { th, td { border-color: #3b4652; } }
-    .note { padding: 12px 15px; border-left: 3px solid #1976a8; background: #e7f2f8; }
-    @media (prefers-color-scheme: dark) { .note { background: #1d3440; } }
+    ul, ol { margin: 8px 0 14px; padding-left: 22px; }
+    li { margin: 4px 0; }
+    code, kbd {
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--code-bg);
+      font-family: Consolas, monospace;
+      font-size: 13px;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 12px 0 20px; background: var(--surface); border: 1px solid var(--border); }
+    th, td { padding: 8px 11px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { font-weight: 600; background: var(--accent-soft); }
+    .note {
+      padding: 12px 16px;
+      border-left: 3px solid var(--accent);
+      background: var(--accent-soft);
+      border-radius: 0 6px 6px 0;
+      margin: 14px 0;
+    }
   </style>
 </head>
 <body>
-  <h1>User guide</h1>
-  <p>Vertex is a local Windows application for property measurement and
-  residential or light-commercial architectural documentation. Projects, calculations,
-  references, and output stay on the machine.</p>
+  <header>
+    <h1>Vertex User Guide</h1>
+    <p class="subtitle">Offline Windows desktop software for property measurement, ANSI Z765 appraisal calculations, and 2D/3D architectural modeling.</p>
+  </header>
 
-  <h2>Start a project</h2>
-  <p>Use <kbd>Ctrl</kbd>+<kbd>N</kbd> for a new project, <kbd>Ctrl</kbd>+<kbd>O</kbd> to open a
-  <code>.bldproj</code>, and <kbd>Ctrl</kbd>+<kbd>S</kbd> to save. Save As creates a new
-  project copy and preserves the original. The application keeps local recovery copies
-  while a project is being edited.</p>
+  <nav class="toc" aria-label="Table of contents">
+    <strong>Contents</strong>
+    <ul>
+      <li><a href="#start">1. Projects and Workspaces</a></li>
+      <li><a href="#draw-2d">2. 2D Drawing and CAD Tools</a></li>
+      <li><a href="#snaps-shortcuts">3. Snaps, Modifiers, and Shortcuts</a></li>
+      <li><a href="#areas-gla">4. Areas, ANSI Z765, and GLA</a></li>
+      <li><a href="#design-3d">5. 3D Modeling and Viewport Controls</a></li>
+      <li><a href="#appearance-library">6. Styling, Symbols, and Properties</a></li>
+      <li><a href="#imports">7. Importing DXF, IFC, PDF, Images, and Pinc</a></li>
+      <li><a href="#output-sheets">8. Sheets, Schedules, and PDF Output</a></li>
+      <li><a href="#install-sandbox">9. Protected Installation and Sandbox Imports</a></li>
+      <li><a href="#troubleshooting">10. Recovery and Troubleshooting</a></li>
+    </ul>
+  </nav>
 
-  <h2>Find your way around</h2>
-  <p><strong>Measure</strong> is for measured drawings and area totals.
-  <strong>Design</strong> adds architectural views and the building model.
-  In Measure, use the labeled <strong>Wall</strong>, <strong>Area</strong> and
-  <strong>Measured lines</strong> tools to choose what plan clicks draw.</p>
-  <p>The left panel has <strong>Layers</strong> for choosing the active floor
-  and layer, <strong>Library</strong> for placing objects, and
-  <strong>Details</strong> for area measurements and GLA. If that panel has
-  been collapsed, choose its tab from <strong>View &gt; Panels</strong> to reopen it.</p>
-  <table>
-    <tr><th>Menu</th><th>Use it for</th></tr>
-    <tr><td>File</td><td>New, open, recent projects, recovery, save, import and export.</td></tr>
-    <tr><td>Edit</td><td>Undo, clipboard, selection, geometry edits and Preferences.</td></tr>
-    <tr><td>Draw</td><td>Drawing tools, walls, openings, building objects and area operations.</td></tr>
-    <tr><td>Annotate</td><td>Dimensions, annotations, labels and constraints.</td></tr>
-    <tr><td>View</td><td>Workspaces, panels, saved views, grid, snapping and theme.</td></tr>
-    <tr><td>Output</td><td>Drawing sheets, layouts, schedules, reports and printing.</td></tr>
-    <tr><td>Project</td><td>Buildings, floors, layers, levels, resources and project settings.</td></tr>
-    <tr><td>Help</td><td>This guide, keyboard shortcuts and Command search.</td></tr>
-  </table>
-  <p>Press <kbd>Ctrl</kbd>+<kbd>K</kbd> to search for a menu command by name.
-  Sheet export stays disabled until the project has a drawing sheet.</p>
+  <section id="start">
+    <h2>1. Projects and Workspaces</h2>
+    <p>Vertex stores projects locally in <code>.bldproj</code> files. Every edit runs as an atomic undoable command. Projects, calculations, reference files, and exports stay on the local computer.</p>
+    <ul>
+      <li>Create a project with <kbd>Ctrl</kbd>+<kbd>N</kbd>, open an existing file with <kbd>Ctrl</kbd>+<kbd>O</kbd>, and save with <kbd>Ctrl</kbd>+<kbd>S</kbd>.</li>
+      <li>Use <strong>File &gt; Save As</strong> to write a separate copy while keeping the original file intact.</li>
+      <li>Open <strong>Command search</strong> with <kbd>Ctrl</kbd>+<kbd>K</kbd> to run any menu action by name.</li>
+      <li>Change units, display precision, angle snapping, autosave interval, and light or dark theme in <strong>Edit &gt; Preferences</strong> (<kbd>Ctrl</kbd>+<kbd>,</kbd>).</li>
+    </ul>
 
-  <h2>Draw and furnish a room</h2>
-  <ol>
-    <li>In <strong>Layers</strong>, click the layer that should own the drawing.
-    Choose <strong>Wall</strong> in Draw and set thickness and height in
-    <strong>Library</strong>. Click the room's corners, then its first corner to
-    close the wall loop.</li>
-    <li>In Measure, closing a simple room of walls creates a
-    <strong>Living area</strong> automatically. Open <strong>Details</strong> to
-    see its area and GLA. Choose another area type when needed; facts supplied
-    by that classification are marked <strong>from classification</strong>.
-    Unknown facts still need review before an area qualifies for GLA.</li>
-    <li>Drag furniture from Library onto the plan. Select a placed symbol and
-    use its side handles to adjust its size. Use <strong>Door</strong> or
-    <strong>Window</strong> in Library, choose the style and dimensions, then
-    hover over a wall and click the opening preview.</li>
-    <li>Right-click a wall and choose <strong>Change length…</strong> to review
-    its new length and connected movement. Double-click the wall to change
-    thickness or height in Properties. An edit that leaves a door or window
-    outside its host wall, or conflicts with the wall's material-layer thicknesses,
-    is rejected with an explanation and leaves the drawing unchanged.
-    A retained room whose wall sources have changed
-    needs an explicit <strong>Draw &gt; Areas and rooms &gt; Review rooms from walls…</strong> review.</li>
-    <li>A saved 2D room remains visible in the plan and can be moved, rotated,
-    or resized with its canvas handles. To give it a 3D volume, open
-    <strong>Room dimensions</strong> and enter its measured height and base
-    elevation. Missing measurements are blank; Apply becomes available after
-    both values produce a valid preview. Cancel keeps the original 2D room.</li>
-    <li>Review appraisal totals in <strong>Details</strong>. For an existing
-    wall layout that has no measured area, use <strong>Draw &gt; Areas and rooms
-    &gt; Measure exterior from walls…</strong>. Clear room area and property GLA are
-    separate calculations.</li>
-    <li>Save, try Undo and Redo, then reopen the project and check the room,
-    furniture, openings and measurements.</li>
-    <li>Use command search for <strong>Edit sheet layout</strong> to open
-    <strong>Sheet layout manager…</strong>. Set the plan viewport's scale and
-    placement, then use <strong>Export selected sheet PDF</strong> or
-    <strong>Print selected sheet (draft)</strong>. Check that the whole room and
-    its labels fit the sheet. Print at actual size to retain that scale.</li>
-  </ol>
+    <h3>Workspaces and Panels</h3>
+    <ul>
+      <li><strong>Measure</strong> (<kbd>Ctrl</kbd>+<kbd>1</kbd>): 2D floor plans, measured boundaries, appraisal areas, and GLA review.</li>
+      <li><strong>Design</strong> (<kbd>Ctrl</kbd>+<kbd>2</kbd>): Synchronized 2D plan and live 3D Open CASCADE viewport for architectural modeling, roofs, stairs, levels, and saved elevations or sections.</li>
+      <li><strong>Left panel</strong>: Switch between <strong>Layers</strong> (floors and layers), <strong>Library</strong> (walls, openings, and 382 architectural SVG symbols), and <strong>Details</strong> (area totals and ANSI Z765 GLA). Reopen a hidden panel from <strong>View &gt; Panels</strong>.</li>
+    </ul>
 
-  <h2>Drawing in 2D</h2>
-  <p>Choose <strong>Wall</strong> to draw physical walls, or <strong>Area</strong>
-  to draw an appraisal boundary. Wall is the default. Click to place the start,
-  then click each next endpoint. Click the original anchor to close and finish
-  the outline, or press <kbd>Esc</kbd> or right-click to cancel the pending wall
-  and finish an open wall chain; completed
-  walls remain. Wall thickness and height are in the Library tab.</p>
-  <p>You can also draw walls directly in a horizontal Architectural plan, including
-  a saved plan with rotated axes or a shifted origin. Click each endpoint, then
-  close at the first endpoint or press Enter to end the chain. The walls remain
-  in that plan and the shared 3D model. Magnets use existing wall baselines on
-  the active floor; hidden and cropped endpoints are not targets. Elevation and
-  section views require switching to a horizontal plan before drawing a wall.
-  Area, measured-line and recorded keyboard construction use the Measurement
-  workspace.</p>
-  <p>Door, Window and Doorway in Library place hosted openings in the current
-  Measurement or horizontal Architectural plan. Choose dimensions and style,
-  hover over a visible wall on the active layer, then click its preview.
-  Hosted library doors and windows use the same workflow when dropped onto a
-  wall. While dragging from Library, the actual furniture artwork or valid
-  opening preview follows the pointer. An opening away from a suitable wall
-  has no placement preview. Leaving the canvas or cancelling clears the
-  preview without adding an item. Shifted or rotated saved plans retain their axes; placement does not
-  switch workspaces. Elevations and sections require a horizontal plan.
-  Escape or stationary right-click cancels a new placement. A changed layer,
-  view or project source requires starting the placement again. An opening that
-  crosses a wall end, overlaps another opening or cannot form valid geometry
-  is rejected before changing the project.</p>
-  <p>After placing the first point, type a length on the canvas and press an arrow
-  key to add an exact horizontal or vertical edge. The floating length control
-  also has direction buttons. Bare numbers use feet in Imperial or metres in
-  Metric; entries such as <code>12 ft 6 in</code>, <code>1 1/4</code> and
-  <code>125 cm</code> retain their exact units. Enter repeats the visibly selected
-  direction. The <strong>123</strong> button expands a keypad. Escape in the length
-  field clears that entry and returns focus to the drawing without cancelling
-  the outline or deleting walls. Use Ctrl+arrow, Home/End or the mouse to edit
-  text without placing an edge.</p>
-  <p>Each accepted wall is one undoable operation. While a wall chain is active,
-  <kbd>Ctrl</kbd>+<kbd>Z</kbd> removes its last edge and resumes at the retained
-  wall's end; <kbd>Ctrl</kbd>+<kbd>Y</kbd> restores that edge and its endpoint. Undoing
-  every edge returns to the original anchor. Adding a different edge after Undo
-  discards the old redo branch. If only the start anchor is present, toolbar
-  <strong>Undo</strong> cancels that unfinished chain without changing earlier
-  project history. Measurement edges stay in the unfinished outline until it
-  closes. Define First still requires placing each manual dimension before
-  entering another edge. Navigation and grid spacing never round typed lengths.</p>
-  <p>Choose <strong>Measured lines</strong> in Draw to create an open stroke or
-  separators before defining areas. Every placed side commits immediately.
-  While the stroke is active, <kbd>Ctrl</kbd>+<kbd>Z</kbd> removes one side and
-  restores the pen at the previous endpoint; <kbd>Ctrl</kbd>+<kbd>Y</kbd> restores
-  that side and its endpoint. Undoing all sides returns to the original anchor.
-  Draw a different side after Undo to replace the abandoned redo branch.
-  Enter, Escape or a stationary right-click finishes the stroke and keeps
-  committed sides. Undo at an uncommitted anchor cancels only that anchor.
-  Reopening a project does not resume drawing. To assign a closed region an
-  area classification, select the saved linework and use
-  <strong>Draw &gt; Areas and rooms &gt; Detect closed areas…</strong>.</p>
-  <p>Select a finished measured stroke to use Copy, Cut, Paste or Delete through
-    Edit, the usual keyboard shortcuts, or the canvas right-click menu.
-    Paste is also available on empty canvas. A paste into an empty project
-    retains the measured position; beside existing geometry it is placed to
-    the right and selected for movement. Copies have independent identities
-    and retain typed inputs and saved appearance. Cutting or deleting a line
-    used by an area keeps that area's geometry and facts, but its source is
-    stale and qualified appraisal totals are withheld. Undo restores the
-    source. Unsupported future line models remain protected.</p>
-  <p>The measured-area review lists each closed outline, its containing parent,
-  gross area, classification, deductions and net area. Inner outlines default
-  to Reference only. Choose Define area for a separate area or Deduct from
-  parent for an explicit subtraction, and classify each new area. A 100 m² outer
-  outline with a 16 m² inner deduction has 84 m² net. Independent overlapping
-  areas withhold valid totals; no appraisal eligibility is guessed.</p>
-  <p>Existing definitions keep their identities, names, styles and facts.
-  Reference only keeps an existing definition unchanged. Repeat detection
-  creates no duplicates. Only the active design phase supplies source outlines;
-  layer eye controls do not change calculations. Apply commits the full preview,
-  deduction links and phase membership in one undoable operation. Cancel changes
-  nothing. Review stale measured sources before defining another area, and
-  record actual appraisal facts in Details before using GLA totals.</p>
-  <p>With an explicit ANSI appraisal profile, the same review can define a
-  floor, a contained room and an exclusion inside that room together. Select
-  Deduct from parent for each contained area, including a room with the same
-  classification as its parent. Each parent deducts the immediate child's
-  gross footprint; an eligible child contributes its own net area. For example,
-  outer 100 m², room 36 m² and internal void 4 m² produce outer net 64 m² and
-  room net 32 m²: qualified GLA is 96 m², with the void excluded once. Record
-  actual eligibility observations with Edit facts. The area labels alone do
-  not qualify GLA. Select a measured area to edit its deduction links later;
-  removing and restoring a link is undoable. Ordinary measurement and declared
-  appraisal Auto-Subtract retain their existing TYPE and nesting rules.</p>
-  <p>Clone or Copy/Paste an ANSI measured parent to duplicate its complete
-  room and exclusion graph, source lines or walls, dimensions and appearance.
-  Copied areas use independent references; editing the copy does not edit the
-  original. Paste into a project with a supported ANSI appraisal profile to
-  retain nested partitions. Undo removes the complete copy in one step.
-  A copied sloped room keeps recorded measurements but requires fresh
-  <strong>Details &gt; Edit facts</strong> confirmation for that room before
-  it qualifies for GLA. Its old observation is not silently transferred to
-  the new room. Valid stair-floor bindings follow the destination floor.</p>
-  <p>In Measured lines, <kbd>D</kbd> opens precise input for the starting point
-  or next side. Choose length/heading, rise/run, a turn relative to the previous
-  side, a world-coordinate endpoint, or one of the four analytical arc methods.
-  Chord-based arcs default to chord length and heading plus sweep angle, signed
-  height or arc length. Choose Endpoint X/Y if you already know the endpoint.
-  Entered chord lengths, headings and units remain saved with the construction;
-  tangent-based arcs use start tangent, arc length and sweep. A relative turn
-  after a curve follows its ending tangent. Invalid values stay in the dialog
-  with a reason so you can correct them; Cancel places nothing.</p>
-  <p>Moving focus to another control ends the current drag, including a move
-  still waiting for its exact preview. A late result cannot apply that drag.
-  Unfinished wall or measurement outlines and armed component placement remain
-  available when you return. Space-to-pan releases when the canvas loses focus.</p>
-  <p>While moving a selection, hold <kbd>Shift</kbd> for a fine position without
-  turning Snap off. Pressing or releasing Shift also refreshes an active move,
-  resize, rotation or endpoint preview when the pointer stays still. Release
-  applies the final displayed proposal; an unchanged pointer and precision
-  choice keep the already prepared preview.</p>
-  <p>Grid spacing and snapping change together as you zoom. Imperial uses whole
-  feet, half-feet, inches and fractional inches; Metric uses metres,
-  centimetres and millimetres. Stronger lines mark larger intervals and the
-  canvas scale cue shows one cell. Zooming never changes existing measurements.</p>
-  <p>With Snap on, a mouse-drawn wall or measured edge also settles on useful
-  length increments relative to its own start, including on a diagonal. Wider
-  views use common feet/inch or metre/centimetre increments; close views use
-  fractional inches or millimetres. The preview and placed edge share the same
-  effective endpoint. Exact existing endpoints and closure take precedence, and
-  typed measurements retain their entered precision. Snap off permits free
-  mouse placement; holding <kbd>Shift</kbd> also permits fine node placement
-  without changing the Snap setting. Clicking the original anchor still closes
-  the drawing.</p>
-  <p>Right-click and drag to pan anywhere on the canvas, including over a
-  selected object. Panning keeps the pending drawing or placement active. A
-  right-click without dragging cancels a pending drawing or new symbol placement;
-  already placed walls and symbols remain. With no pending action, it opens the
-  relevant context menu.</p>
-  <p>With keyboard focus on an idle 2D or 3D canvas, press the keyboard
-  <kbd>Menu</kbd> key or <kbd>Shift</kbd>+<kbd>F10</kbd> for the selected object's
-  actions. A multiple selection keeps the entire group. The menu opens beside
-  the visible selection, or at the canvas center if there is no visible selection.
-  This shortcut leaves unfinished drawing, placement and movement alone.</p>
-  <p>Vertical wheel or touchpad movement zooms about the pointer. Horizontal-only
-  touchpad movement or a tilt wheel pans the plan left and right while retaining
-  a pending drawing or placement.</p>
-  <p>A pen uses the same plan controls through the buttons reported by its
-  Windows driver. The tip uses left-click; a barrel mapped to right-click opens
-  context actions or cancels a pending step, and dragging it pans. A
-  middle-mapped barrel pans. The button and pen that started a drag keep
-  ownership until release; another button, mouse movement or palm contact
-  cannot complete that edit. A second finger during a one-finger touch edit
-  cancels the edit and starts pan/pinch navigation.</p>
-  <p>In 3D, the pen tip selects an object or drags an armed Move or transform
-  control. A right-mapped barrel orbits while dragging and opens context actions
-  when tapped; a middle-mapped barrel pans. Escape, focus loss or a disconnected
-  pen cancels the active movement. Pressure and tilt do not change dimensions.
-  Mouse and ordinary touch input remain available after the pen lifts.</p>
-  <p>In 3D, tap with one finger to select, or drag an armed Move or transform
-  control. Adding a second finger cancels the object edit before pan and pinch
-  start. After one finger lifts, the remaining finger stays in navigation;
-  lift all fingers before starting another selection or edit. Escape or losing
-  focus cancels the interaction.</p>
-  <p>Select a placed symbol to use its corner size handle, independent width
-  and depth handles, or rotation grip. Text labels and reference images use
-  corner size and rotation controls too. The preview retains the selected
-  object's artwork or text, and the accepted edit is one Undo step. Escape
-  cancels; returning to the original size and angle adds no edit. Resizing or
-  rotating a reference keeps its image, calibration record and flip settings.
-  These controls also work in Site Plan: the captured building placement stays
-  fixed while the selected object's physical size or angle changes.</p>
-  <p>A selected structural beam has endpoint grips in Measurement, Site and
-  horizontal Architectural plans. Drag either grip to change its plan position;
-  the opposite end, both endpoint elevations and the section stay fixed. The
-  live length includes any retained rise. A hidden endpoint outside a saved
-  plan's crop or depth has no grip. Escape restores the original beam, and an
-  accepted drag is one Undo step.</p>
-  <p>A selected independent railing also has start and end grips in Measurement,
-  Site and horizontal Architectural plans. Drag one end to stretch or turn the
-  railing while the other end stays fixed. The live readout shows its length;
-  its elevation, height, thickness and post spacing stay unchanged. Hidden
-  endpoints outside a saved plan's crop or depth have no grip. Escape cancels,
-  and an accepted drag is one Undo step. Stair and landing railings follow their
-  host and are edited through the stair instead.</p>
-  <p>Selected independent rooms and slabs have vertex grips on their outer
-  outline and holes in Measurement, Site and horizontal Architectural plans.
-  Drag a grip to change that corner and its adjoining edges. The readout shows
-  net area after holes and the outer perimeter. Curves retain their sweep;
-  slab thickness and elevation, and any entered room height and elevation,
-  stay unchanged. A room without volume measurements stays a 2D room.
-  Escape cancels, and one Undo restores an accepted drag. Wall-derived rooms
-  follow their source walls. Hidden vertices and crop intersections have no
-  editing grip.</p>
-  <p>To select underneath another item in a plan, hold <strong>Alt</strong> and
-  click the overlapping items repeatedly. Each click selects the next eligible
-  object at that point, using the current selection filter. Alt-clicking empty
-  space adds no drawing point; Alt-drag pans. Finish or cancel a pending drawing
-  or new placement before selecting underneath it.</p>
-  <p>Rotate a selected appraisal area with its rotation handle, or use
-  <strong>Transform selection</strong> for a numerical rotation or horizontal or
-  vertical flip. Its retained deductions and supporting physical walls and hosted
-  openings move together around the parent's pivot. Review the complete preview;
-  Escape or Cancel leaves the drawing unchanged. The operation preserves object
-  identities and appraisal totals and undoes in one step. Incompatible locked
-  relationships or shared dependencies that would invalidate another area are
-  refused without changing either area. Releasing while the final preview is
-  pending waits for that proposal; it cannot apply an earlier angle. Returning
-  to the original angle adds no edit.</p>
-  <p>Ctrl-select walls, completed areas, measured lines, components, ordinary text
-  or reference images and use
-  <strong>Transform selection</strong> to rotate, flip or offset that group
-  around its combined center. X/Y offsets use the project's plan coordinates.
-  Review all changed geometry before Apply; the complete operation is one
-  Undo step. An unsupported item in the group blocks the whole numerical
-  operation rather than editing one selected object. Components, text and
-  images retain their sizes, styles, artwork and calibration. Presentation
-  groups require a horizontal plan. In Site Plan, the group center and X/Y
-  offsets use the displayed Site coordinates. Components from different
-  buildings or floors retain their own source frames while sharing that
-  displayed operation. Copy keeps their originals unchanged. Connected
-  measured geometry must have compatible local operations; conflicting
-  constraints or dependencies prevent the complete edit.</p>
-  <p>To move, rotate or flip walls with an independently selected saved room
-  measurement, Ctrl-select the walls and that callout, then use
-  <strong>Transform selection</strong>. The callout follows its original position
-  in the same plan or Site frame. A pending preview shows
-  <strong>Review measurement</strong> until you review the changed room and choose
-  to keep and map the callout. Apply commits the wall and room changes together;
-  Cancel keeps both unchanged. Copying a callout requires selecting its measured
-  room so the copy can have its own boundary and measurement identities.</p>
-  <p>Placed area labels and separated name/calculation callouts follow their
-  owners through shared rigid edits and copies. Their displayed names and
-  quantities remain linked to the area. Authored text angles follow a rotated
-  or reflected horizontal plan. Automatic combined labels keep choosing a
-  readable location around components; the transform does not pin them to an
-  assumed center. Single-area numerical previews include the labels.</p>
-  <p>Double-click the painted room name, calculated value or combined area label
-  to change that label's X/Y position and rotation beside the pointer. The
-  coordinates use metres or feet in the source model, including in a saved or
-  Site plan. Apply changes its placement; the room name and calculated value
-  remain linked to the area. Changing only rotation retains automatic position.
-  Cancel keeps the previous placement.</p>
-  <p>Click an area's painted name, calculated value or combined label to select
-  that text independently, then drag it to move only the callout. Ctrl-click
-  other generated labels to move them together. Right-click for label properties
-  or <strong>Automatic position</strong>; automatic position keeps the text's
-  appearance and rotation. Clicking outside deselects before the next click
-  starts drawing. Select the boundary itself to move the area. Escape or
-  navigation cancels a label move.
-  Returning to the starting label position adds no edit; moving an automatically
-  positioned label deliberately fixes it at the released position.</p>
-  <p>Enable <strong>Copy</strong> in the group transform editor to keep the
-  originals and create the complete transformed selection. Doors, windows,
-  deductions, dimensions and styling follow their copied owners. The copies
-  stay selected and the operation undoes in one step. A zero-offset copy may
-  overlap its original without invalidating either measured area's source
-  record. New copies join the active design phase and imported page where
-  applicable. Local image assets are retained without changing calibration.</p>
-  <p>Persisted slabs, rooms, columns, beams, stairs, railings, roofs and
-  independent assemblies can join a selected group for shared rotation,
-  horizontal or vertical reflection and X/Y movement. Enable Copy to retain
-  the originals and select the new physical objects. Hosted railings follow
-  their stair once; copied railings belong to the copied stair. Joined roofs
-  retain their join when every host is copied together. The preview includes
-  physical profiles, hosted parts and joined-roof consequences. Existing
-  single-object controls retain their height and uniform scale options.</p>
-  <p>Double-click a placed 3D component to open its Properties. <strong>Size</strong>,
-  <strong>Position</strong> and <strong>Details</strong> (materials and other
-  values) show the current values; type only what should change, and blank
-  fields keep their values. <strong>Reset</strong> returns a value to the
-  component type's. Choose a <strong>Part</strong> to edit one part, and open
-  <strong>Outlines and profiles</strong> or <strong>Scale and mirror</strong>
-  for less common edits.</p>
-  <p>A roof's hosted library components move and rotate with it. Uniform scaling
-  scales both. Editing the roof's base position or orientation also carries its
-  components. Changing the roof footprint with a side or corner handle keeps
-  each component's physical size and distance from the roof's local base;
-  components follow any resulting base shift without being stretched. This does
-  not attach a component automatically to a changed slope or roof surface.
-  Copying a roof creates independent hosted instances and retains its original
-  components. A proposed alternative keeps the baseline roof and components.</p>
-  <p>Geometric library assemblies embedded in a catalog can join these groups.
-  Transform retains their catalog and instance identities. Copy creates separate
-  editable assembly objects that share the original library definitions and
-  keep their appearance. The copied objects stay selected with the rest of the
-  group; the original library placements remain unchanged. Every part remains
-  visible in the copied preview, plan and schedule. Library placements remain
-  separately selectable from other objects in ordinary and Site plans.</p>
-  <p>For one physical object or catalog-based assembly, the Transform editor
-  also offers <strong>Mirror horizontally</strong> and
-  <strong>Mirror vertically</strong>. Rotation and positive uniform scaling
-  precede the world-axis mirrors, then the entered X/Y/Z offsets move the
-  result. Create a transformed copy retains the original. Connected walls
-  use their plan Transform controls.</p>
-  <p>For straight connections between stair flights of different widths, use
-  <strong>Alignment</strong> in the stair's landing table. Left and Right are
-  viewed looking up the stair. Reflection swaps that edge alignment and the
-  railings' sides while retaining the entered widths. Turning landings use
-  their turn direction instead.</p>
-  <p>Area, measured-line and geometric assembly controls also work in Site Plan.
-  The building's Site placement stays fixed while the selected source geometry
-  changes; related callouts and calibrated reference images retain their own
-  placement. A refused corner or endpoint edit shows its geometry or constraint
-  conflict. Moving back to a valid proposal clears that message; releasing
-  applies only the final admitted preview.</p>
-  <p>An older curved exterior may need a reviewed source refresh before using
-  the precise group transform. Its original saved outline and history remain
-  intact until you explicitly apply that refresh.</p>
-  <p>When redrawing an area with new corners, <strong>Review redraw references</strong>
-  lets you keep an angle measurement and map its edges/corner to the new outline,
-  or choose <strong>Remove</strong> for that angle. This includes automatic angle
-  labels. Edge measurements regenerate from the new outline. Preview the choices
-  before Apply; Cancel leaves the original area intact. One Undo restores the
-  shape and any removed labels.</p>
-  <p>For an angled or curved wall, press <kbd>D</kbd> on the canvas.
-  Before the first point, D accepts exact start coordinates. After that it
-  offers length/heading, rise/run, relative turn, world endpoint, arc
-  chord/angle, chord/height, chord/length and start-tangent/length/sweep.
-  Angles require a unit such as <code>45 deg</code> or <code>pi/2</code>.
-  A relative turn follows the preceding wall's ending direction; after a
-  curved wall it follows the tangent at that endpoint. Every accepted edge
-  creates a physical wall with the chosen thickness and height. Cancel leaves
-  the chain unchanged. The same D form remains available for measured
-  outlines and exact Define First dimension positions.</p>
-  <p>To edit a curved wall's classification, select it and choose
-  <strong>Edit curve…</strong>. Changing only Classification preserves the exact
-  endpoints, sweep and arc length. You can change the curve and Classification
-  together before applying; one Undo restores both. Hosted openings stay attached,
-  and the wall name and other properties remain in place.</p>
-  <p>To slope a wall, edit <strong>Top rise</strong> in its Properties. This sets
-  the difference in top height from the start to the end of its baseline chord
-  and replaces the previous top profile. On a curved wall,
-  the top follows one plane across the curve; the rise is not measured along the
-  curved length. Doors and windows must fit below the plane's lowest point across
-  their opening and the full wall thickness. <strong>Edit &gt; Insert point</strong>
-  accepts a distance from the wall's Start or End, in feet/inches or metric units;
-  on curved walls the distance follows the arc. It splits a sloped wall while
-  keeping that same top plane continuous across both pieces, and preserves
-  smooth constrained curve connections at the original endpoints. Authored rooms
-  keep their names, sizes and callout positions while
-  their physical-wall sources update. Set Top rise to zero to flatten the wall.</p>
-  <p>To remove an inserted wall point, select either piece and choose
-  <strong>Merge walls…</strong> from its right-click menu or Edit. You can also
-  Ctrl-click both pieces. Choose their connection, inspect the proposed wall and
-  its attachments, then Apply. Compatible straight pieces or arcs on the same
-  circle become one physical wall; openings on the second piece keep their
-  position along the combined wall. The preview names the surviving wall.
-  <strong>Remove point…</strong> on an exterior measurement uses the same source
-  wall operation. Current exterior measurements and authored rooms retain their
-  identities and measurements as their wall sources update. Incompatible top
-  profiles or attached references explain why
-  the edit cannot apply. Cancel leaves the project unchanged, and one Undo
-  restores both walls and their attachments.</p>
-  <p>Wall endpoints authored together in the same floor, layer and design phase
-  retain their connection. To change a wall length, use its dimensions and
-  constraints editor and review connected movement before applying the edit.
-  You can also select the wall and drag either endpoint grip to change its
-  length and direction while keeping the opposite end fixed. Connected geometry
-  follows the preview. Curved walls retain their signed turn, and conflicting
-  constraints or invalid hosted openings prevent the edit. Endpoint grips
-  follow horizontal plan axes and appear only for visible endpoints. With Snap
-  on, endpoint drags use practical length increments for your zoom and units;
-  curved walls snap their arc length. Nearby visible endpoints and centerlines
-  take priority, so a round number never leaves a gap at an exact contact.
-  An adjoining wall's old shared corner is not a fixed snap target while that
-  corner moves with the edit.
-  Hold <kbd>Shift</kbd> for fine placement, or turn Snap off. The live readout
-  shows length and the contact cue while you drag.</p>
-  <p>Select a wall, then drag inside its selection frame to move it. Connected
-  corners move together and adjoining walls adjust; the live preview includes
-  hosted doors and windows. Ctrl-click several walls to move them together.
-  You can include a hosted door or window in the selection; it follows its
-  selected wall once and keeps its position along that wall. To move an opening
-  with another group, include its host wall. Moving an opening on its own slides
-  it along the wall instead.
-  Two straight walls meeting at an unambiguous endpoint on the same floor,
-  layer and phase form a clean corner using each wall's thickness. The plan
-  and its printed output omit the internal seam while retaining selectable
-  wall geometry and the original measurement baselines.
-  Straight partitions meeting the middle of a wall, crossing walls and
-  three-way endpoint junctions also omit internal material lines. Exposed
-  opening jambs and the outside wall faces remain visible.
-  Undo restores the complete edit. Locked measurements or an opening that no
-  longer fits stop the move and leave the project unchanged.</p>
-  <p>A click selects an existing object. Drag empty canvas to pan; drag inside an
-  already selected object to move it. Click empty canvas once to clear a selection
-  before starting another drawing. Use <kbd>Ctrl</kbd>+click to add selections and
-  <kbd>Ctrl</kbd>+drag for a selection window. Double-click an object to edit its
-  quick properties; right-click for its relevant actions.</p>
-  <p>Quick properties shows the everyday sizes first. Material, layers,
-  position, elevation, the host wall and label styling are under
-  <strong>More options</strong>, which stays as you left it.</p>
-  <p>Selection controls leave space around measurement text. Rotation and resize
-  handles can move to clear positions, with connectors back to the object; drag
-  their visible markers as usual. The size badge also moves to a clear position.
-  These display adjustments do not move saved annotations or change dimensions.
-  Printed and exported plans omit selection controls.</p>
-  <p>For a measured exterior derived from physical walls, moving a corner also
-  reshapes its source walls. Use a corner handle or <strong>Edit boundary geometry
-  &gt; Vertex position</strong> for exact X/Y. The preview includes the physical
-  consequences; the measured exterior, dimensions and GLA update together.
-  Other exterior corners and wall thicknesses remain anchored. Partition
-  attachments retain their relative position along the wall, and hosted openings
-  retain their physical distance from its start. Conflicting constraints or
-  openings that no longer fit prevent the change. Undo restores the whole edit.</p>
-  <h2>Relationships on measured lines</h2>
-  <p>Select a measured stroke and choose <strong>Dimensions and constraints</strong>
-  from its right-click menu. Both endpoints of each named edge are available,
-  including the final endpoint of an open stroke. Add fixed length, horizontal,
-  vertical, coincident, parallel, perpendicular or fixed endpoint relationships.
-  <strong>Fixed length</strong> measures the chord; <strong>Fixed physical arc
-  length</strong> measures the curve. Preview connected movement before Apply.</p>
-  <p>Moving a constrained measured stroke or editing a vertex respects the saved
-  relationships. Conflicting locks refuse the edit with an explanation. Current,
-  unambiguous measured areas update together with their sources; ambiguous or
-  stale sources require review in Details. Undo, Redo and reopening preserve the
-  complete change, original entered measurements and recorded appraisal facts.</p>
+    <table>
+      <tr><th>Menu</th><th>Primary commands</th></tr>
+      <tr><td><strong>File</strong></td><td>New, Open, Recent projects, Recovery, Save, Import (DXF, IFC, PDF, Image, Pinc), and Export (Sketch PDF, Sheet PDF, DXF, IFC, Image).</td></tr>
+      <tr><td><strong>Edit</strong></td><td>Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Rotate 90°, Mirror, Transform, Bulk appearance, and Preferences.</td></tr>
+      <tr><td><strong>Draw</strong></td><td>Select, Wall, Rectangle, Area, Measured lines, Doors, Windows, Corner windows, Rooms, Slabs, Columns, Beams, Stairs, Roofs, and Area tools.</td></tr>
+      <tr><td><strong>Annotate</strong></td><td>Dimensions, Text labels, Text library, Constraints, and Reference images.</td></tr>
+      <tr><td><strong>View</strong></td><td>Workspaces, Panels, Saved views, Grid, Snap, Ortho lock, Overview map, Fit view, and Theme.</td></tr>
+      <tr><td><strong>Output</strong></td><td>Drawing sheets, Sheet layout manager, Schedules, Appraisal reports, PDF export, and Print.</td></tr>
+      <tr><td><strong>Project</strong></td><td>Project details, Buildings, Floors, Layers, Levels, Reference grids, Assembly catalog, Design phases, Revisions, and Site georeferencing.</td></tr>
+      <tr><td><strong>Help</strong></td><td>User guide, Keyboard shortcuts, Command search, and About Vertex.</td></tr>
+    </table>
+  </section>
 
-  <h2>Project details and GLA</h2>
-  <p>Open <strong>Details</strong> beside Layers and Library in the left panel.
-  Above-grade finished area (GLA) and separate category totals remain available
-  without selecting anything on the canvas. Choose <strong>Setup</strong> to
-  enable appraisal and declare the property's basis. Expand a floor and select
-  an area to inspect its edge lengths, perimeter, gross area, deductions and net
-  area. <strong>Edit facts</strong> supplies observations needed for qualification;
-  <strong>Show on canvas</strong> locates the area and <strong>Full report</strong>
-  opens the printable calculation report. Missing facts or stale source geometry
-  withhold totals until repaired. Hiding a layer does not change appraisal totals.</p>
-  <p>For ANSI-oriented measurement rules, choose <strong>Setup</strong> and the
-  <strong>ANSI Z765-2021</strong> profile. Declare inspection, measurement method
-  and any limitations, then use <strong>Edit facts</strong> for each area's
-  grade, finish, access and measured ceiling evidence. The main GLA uses whole
-  square feet and its analytical edge lengths use tenths of a foot, including
-  in a Metric workspace; metric equivalents are supplementary. ADUs and
-  nonstandard finished areas remain separate. Missing or stale evidence is
-  explained beside the affected area. Vertex rule checks and the unresolved
-  final-standard validation are shown explicitly; the app does not grant ANSI
-  approval or produce a complete UAD appraisal report.</p>
-  <p>The boundary geometry editor's proposed dimension labels and measurement
-  review use the same profile as the canvas and printed plan. Coordinate fields
-  and measurement inputs keep the workspace's chosen units. Changing the display
-  does not round the stored geometry.</p>
-  <h2>Appraisal measurements</h2>
-  <p>To change an SVG component's colors, double-click it for quick properties,
-  open <strong>More options</strong> and choose <strong>Colors…</strong>. Clear <strong>Use library colors</strong>,
-  then choose Outline and Surface colors and Apply. Shading, glass, recesses and
-  dark details remain intact. The change affects only that placed component;
-  its size, rotation and original artwork stay unchanged. Check Use library
-  colors again to reset. Cancel discards changes, and Undo/Redo, copy/paste,
-  save/reopen and sheet/PDF output retain accepted colors.</p>
-  <p>To change a wall or hosted door/window's presentation, double-click it for
-  quick properties, open <strong>More options</strong> and choose
-  <strong>Drawing appearance…</strong>, or use its
-  right-click appearance action. Set the outline, fill, pattern or paper line
-  weight, then Apply. These controls leave wall thickness, opening dimensions,
-  relationships and appraisal measurements unchanged. A hidden object remains
-  available in <strong>Layers</strong> so you can restore its visibility.
-  <strong>Reset to defaults</strong> followed by Apply removes only that object's
-  custom appearance. Undo/Redo and save/reopen retain accepted changes.</p>
-  <p>For a saved plan, elevation or section, open <strong>Architectural view settings</strong>
-  and choose <strong>Drawing appearance…</strong>. Choose the whole view or one
-  physical object in it, then set outline, fill, pattern, line weight or visibility.
-  Inherited styling uses global object appearance; custom view and object settings
-  apply only to that saved view. Hidden views remain in the view selector so you
-  can restore them. Reset clears the chosen scope. These settings survive history
-  and reopening and use the same scene in the canvas and sheet/PDF output.</p>
-  <p>Choose <strong>Area</strong> in Draw for appraisal boundaries. Draw a boundary
-  directly, or choose <strong>Define area before drawing</strong> when the classification and
-  target area should be established first. Enter distances with units such as
-  <code>12 ft 6 in</code>, <code>3/8 in</code>, or <code>4.2 m</code>. Snap, grid, closure,
-  bay completion, and point jumping are available from the command search.</p>
-  <p>Select a closed boundary to inspect its classification, factors, deductions, area,
-  perimeter, and calculation provenance. Every edit is undoable with <kbd>Ctrl</kbd>+<kbd>Z</kbd>.</p>
-  <p>The grid uses the selected units and current zoom. Imperial views move
-  through feet, half-feet, inches and fractional inches; Metric views move through
-  metres, centimetres and millimetres. The small scale cue shows one grid cell.
-  Grid snapping uses the same spacing. Exact object endpoints take priority, and
-  changing zoom or units does not round existing measurements.</p>
-  <p>Choose <strong>Annotate &gt; Add length, chain, angle or area dimension…</strong> to
-  restore a deleted edge dimension or add another associated dimension. Choose
-  the boundary and edge, then <strong>Add length</strong>. Length labels are placed
-  outside the boundary by default; turn that option off to use the entered label
-  coordinates. The dimension follows its source geometry.</p>
-  <p>Select a measured boundary and choose <strong>Edit curve…</strong> or
-  <strong>Edit boundary geometry…</strong>. Choose an edge and a curve angle,
-  signed height, or arc length. Negative angle or height chooses the opposite
-  side. Angles require explicit units or a pi expression, such as
-  <code>90 deg</code>, <code>1.5708 rad</code>, or <code>pi/2</code>;
-  a bare number is ambiguous and cannot be applied.
-  Arc length offers <strong>Clockwise curve</strong>. Both curve endpoints
-  stay fixed. Review the original/proposed outlines and changed dimensions, area
-  and perimeter before Apply. Invalid topology or conflicting locked measurements
-  disables Apply and explains the problem.</p>
-  <p>To correct an exact corner on a completed measured boundary, choose
-  <strong>Vertex position</strong> in the geometry editor. Choose the corner and
-  enter its <strong>X</strong> and <strong>Y</strong> coordinates. Bare values use
-  the workspace units; explicit units such as <code>2 in</code> or
-  <code>50 mm</code> are also accepted. Review the actual candidate before Apply.
-  Cancel preserves the outline; Apply is one undoable edit. Related locked
-  geometry and wall-source correspondence must remain valid.</p>
-  <p>When an edited curved edge has related objects, leave
-  <strong>Move related objects</strong> checked to update them with the boundary.
-  Turning it off can be refused if it would leave connected geometry invalid.</p>
-  <p>To measure while drawing walls in Measure, click the wall outline's
-  corners and return to its first
-  point. The completed outline receives a separate exterior measurement and
-  dimensions automatically, using the physical wall thickness. The closing wall
-  and measurement share one Undo operation. A new simple room defaults to
-  Living area, with classification facts filled in. Use
-  <strong>Details &gt; Edit facts</strong> to review any unknown floor or area
-  facts that still hold back GLA. An outline inside, enclosing or overlapping an
-  existing measured area requires explicit measurement review. Vertex keeps
-  those walls and explains why it did not add another measured area.</p>
-  <p>For an existing closed physical wall layout, select a wall and choose
-  <strong>Measure exterior from walls…</strong> from its right-click menu or <strong>Draw &gt; Areas and rooms</strong>.
-  Connected interior partitions are excluded from the exterior perimeter. You can
-  select a partition to find its connected shell, or <kbd>Ctrl</kbd>+click an explicit
-  set of candidate walls. Review the blue exterior outline, excluded wall count,
-  area and perimeter, then create the measurement. Straight and circular walls
-  retain their actual geometry. This uses each wall's thickness, rather than
-  treating its baseline as the outside face or replacing a curve with a chord.</p>
-  <p>Declare the property's appraisal workflow and the area's observed facts in
-  <strong>Edit appraisal facts…</strong> to obtain classified square-footage totals.
-  Double-click an area to open Properties; the facts button is directly below
-  Classification and is also available from the area's right-click menu.
-  The appraisal summary keeps qualification and primary totals visible; expand
-  <strong>Details</strong> to inspect the remaining categories and contributions.
-  The selected category and default area colors follow those declarations.
-  Change a declared category through the facts editor; the category itself is
-  read-only. Incomplete or invalid declarations show <strong>Unqualified</strong>.
-  Custom area appearance and label placement remain independent of the facts.
-  <strong>Reset to defaults</strong> restores the current declared category's
-  appearance. Undeclared legacy areas retain manual classification editing.
-  Valid edits to the recorded physical walls update a current exterior outline,
-  its dimensions and appraisal totals together in one undoable operation. The
-  area keeps its declarations, appearance and deduction links. You can select
-  walls together with furniture and labels to move them in one operation; the
-  preview includes the linked exterior outline even when that area is unselected.
-  Escape cancels the complete preview, and one Undo restores the complete edit.
-  If an outline was
-  already stale, select it and use <strong>Refresh exterior measurement…</strong>
-  or the source replacement review to repair it. Stale outlines cannot produce
-  qualified appraisal totals. Open wall chains need a closed measurement boundary.
-  Separate exterior shells must be measured individually; the app does not choose
-  a shell solely because it is the largest. Overlapping walls, ambiguous contacts,
-  offsets that cannot meet and unresolved near-parallel corners are refused with
-  an explanation, leaving the current drawing unchanged.</p>
-  <p>For custom area information, open <strong>Area attributes &gt; Details…</strong>.
-  Enter one Name and Value per row. Use <strong>Add</strong> or <strong>Remove</strong>
-  to change the list, then Save. Names must be nonempty and unique; invalid entries
-  explain the problem and prevent Save. Cancel leaves the project unchanged.
-  These custom details do not change appraisal facts or square-footage totals.</p>
-  <p>Refresh follows the perimeter walls recorded when the area was created.
-  Replaced walls or an addition that changes the exterior require an explicit
-  source replacement review. Overlapping building measurements cannot produce
-  qualified totals.</p>
-  <p>To repair a stale measurement while retaining its identity, choose
-  <strong>Replace source walls…</strong> from <strong>Draw &gt; Advanced</strong> or the measured area's right-click
-  menu. Review the recorded and proposed outlines before Apply; Cancel leaves the
-  drawing unchanged. Refresh continues to use the originally recorded walls, while
-  replacement explicitly records the reviewed shell as the new source. If the
-  outline changes, the reference planner lets you map or remove supported manual
-  dimensions and constraints. Equal edge counts do not imply correspondence; the
-  app does not guess by list position.</p>
+  <section id="draw-2d">
+    <h2>2. 2D Drawing and CAD Tools</h2>
+    <p>Choose an active creation tool from the main toolbar or by pressing the single-letter tool key while the canvas has focus:</p>
+    <ul>
+      <li><strong>Select (<kbd>V</kbd>)</strong>: Click to select objects, hold <kbd>Shift</kbd> to add or remove items, or drag a selection box on empty canvas (left-to-right selects enclosed objects; right-to-left selects crossing objects).</li>
+      <li><strong>Wall (<kbd>W</kbd>)</strong>: Draw physical walls chain-by-chain. Set wall thickness and height in the Library tab. Click the starting corner to close a loop and auto-detect a <strong>Living area</strong>.</li>
+      <li><strong>Rectangle (<kbd>G</kbd>)</strong>: Click two opposite corners to draw a complete four-wall room in one step, with live dimension preview and automatic area recognition.</li>
+      <li><strong>Area (<kbd>A</kbd>)</strong>: Draw a measured appraisal boundary directly.</li>
+      <li><strong>Measured lines (<kbd>L</kbd>)</strong>: Draw open linework and interior dividers, then run <strong>Draw &gt; Areas and rooms &gt; Detect closed areas…</strong> to turn closed loops into areas or deductions.</li>
+    </ul>
 
-  <p>Select a contained area, right-click and choose <strong>Subtract from area</strong>
-  to choose its compatible parent. In declared Appraisal, current area facts
-  determine each TYPE; an older manually assigned category does not override
-  them. Equal TYPEs and incomplete declarations cannot create a deduction.
-  Applying a deduction retains both boundaries and updates the parent's net.
-  Reopen the action to remove it; Undo and Redo retain the complete relationship.</p>
-  <p>Cloning or copying a supported appraised area includes its required related areas,
-  deduction links, hosted openings, associated dimensions, appearance and fully
-  contained constraints as one editable group. The original objects remain
-  unchanged. Copy/paste to another project carries the required group too.
-  Exterior measurements include their recorded source walls; if a
-  required source is missing or stale, repair it before copying. The app refuses
-  the copy rather than silently detaching that source. Move a copy clear of other
-  building measurements before relying on qualified totals; overlapping areas
-  withhold those totals. Independent copying of a parent with nested appraisal
-  descendants is not yet supported; keep those original links intact.</p>
-  <p>Open <strong>Output &gt; Appraisal area report…</strong> to review the
-  property's summary, individual areas and deductions, and qualification issues.
-  Select an area to see gross area, requested and applied deductions, physical net,
-  exact factor, adjusted area, perimeter, rounding and the declarations used.
-  <strong>Show on canvas</strong> selects its source. Workspace visibility does
-  not change totals; the saved design alternative does. Use <strong>Refresh</strong>
-  after editing the project. <strong>Export PDF…</strong> saves the complete audit
-  across as many pages as needed. Unqualified measurements remain diagnostics;
-  they do not become qualified property totals.</p>
-  <p>An undeclared policy retains valid individual diagnostic measurements while
-  withholding qualified totals. An area with malformed facts or geometry remains
-  in the report with its issue and unavailable quantities. Select that row and
-  use <strong>Show on canvas</strong> to locate and repair its source.</p>
-  <p>In <strong>Sheet layout manager…</strong>, choose a horizontal plan and click
-  <strong>Create appraisal plan sheet</strong>. This adds an A3 page with a
-  1:100 plan and area summary, preserving existing sheets. Adjust its scale and
-  placements for the property, then accept. The bounded summary refers to the
-  complete report when there are more rows than fit. Cancel leaves the project
-  unchanged; accepting is one undoable edit.</p>
-  <p>For an ANSI-oriented property, the sheet summary retains canonical whole
-  square feet in either workspace. Metric equivalents are supplementary.
-  The summary names the actual profile and pending final-standard validation,
-  consistent with Details and the complete measurement summary.</p>
+    <h3>Exact Length Input and Live Curve Bow</h3>
+    <ul>
+      <li><strong>Typed length + arrow key</strong>: After clicking a start point, type a length such as <code>12' 6"</code>, <code>12.5</code>, or <code>3.8 m</code> and press an arrow key to place an exact segment. Press <kbd>Enter</kbd> to repeat the highlighted direction.</li>
+      <li><strong>Angled wall start</strong>: Type a length and angle before clicking the second point to start a wall at an exact heading.</li>
+      <li><strong>Live curve bow</strong>: While drawing a wall, boundary, or measured line, press <kbd>[</kbd> or <kbd>]</kbd> (or hold <kbd>Alt</kbd> + mouse wheel) to bend the active segment into an arc. Press <kbd>\</kbd> to straighten the segment.</li>
+      <li><strong>Step back</strong>: Press <kbd>Backspace</kbd> while drawing to remove the last placed vertex without cancelling the rest of the chain.</li>
+      <li><strong>Inline wall length edit</strong>: Right-click any wall and choose <strong>Change length…</strong> to edit wall length directly in place.</li>
+    </ul>
 
-  <h2>Wall measurements</h2>
-  <p>Double-click a wall, or right-click it and choose <strong>Wall measurement</strong>.
-  In quick properties the controls are under <strong>More options</strong> &gt;
-  <strong>Length label</strong>. They change paper text height, color, emphasis, rotation
-  and visibility independently of the wall. Apply commits the changes through
-  normal undo history. The value continues to follow the wall's analytical length.</p>
-  <p>Use <strong>Place measurement</strong> and click a clear canvas position.
-  Dragging still pans; Escape cancels. <strong>Automatic</strong> restores
-  placement while retaining style and visibility. A hidden measurement can be
-  restored by selecting its wall and checking Visible. Saved placement follows
-  the wall midpoint, including in rotated or reflected horizontal plans.</p>
+    <h3>Doors, Windows, and Wall Joins</h3>
+    <ul>
+      <li>Select <strong>Door</strong>, <strong>Window</strong>, or <strong>Doorway</strong> in <strong>Library</strong>, choose style and size, hover over a wall to preview placement, and click to insert.</li>
+      <li>Use <strong>Draw &gt; Corner window between two selected walls…</strong> for corner glazing.</li>
+      <li>Use <strong>Draw &gt; Join selected walls</strong> or <strong>Merge walls…</strong> to combine aligned wall segments cleanly while keeping openings intact.</li>
+    </ul>
+  </section>
 
-  <h2>Reusable text</h2>
-  <p>In the Library tab, use <strong>+ Text</strong> to open the text library.
-  Search names or content, or filter by category. Select a built-in entry and
-  use <strong>Save copy</strong> to customize it, or use <strong>New</strong>
-  for your own entry. Set its name, category, multiline text, font, height,
-  color and emphasis, then <strong>Save</strong>. Height accepts lengths such
-  as <code>3 in</code> or <code>8 cm</code>.</p>
-  <p>Choose <strong>Insert</strong>, then click the plan to place a copy.
-  Dragging still pans; <kbd>Esc</kbd> cancels insertion. Double-click a placed
-  label to edit that instance. Editing or deleting a saved library entry does
-  not change existing project labels. Labels saved in a project remain usable
-  without the original library file.</p>
-  <p>Library insertion places plan text at a saved model position, including in
-  rotated plan views. Its angle stays relative to the displayed view. These
-  labels appear in plans, not in unrelated elevation or section views.</p>
-  <p>The text library is saved locally in <code>text-library.json</code> in
-  the application's Windows configuration folder. Copy that file to back it
-  up. A damaged or unsupported file is preserved and reported; it does not
-  prevent drawing or editing existing project labels.</p>
+  <section id="snaps-shortcuts">
+    <h2>3. Snaps, Modifiers, and Shortcuts</h2>
+    <h3>Active Snaps and Constraints</h3>
+    <ul>
+      <li><strong>Endpoint and vertex snap</strong>: Locks to wall ends, boundary corners, and closing anchors.</li>
+      <li><strong>Midpoint snap (triangle marker)</strong>: Locks to the center point of any straight edge.</li>
+      <li><strong>Intersection snap (crossed box marker)</strong>: Locks to intersections between crossing edges.</li>
+      <li><strong>Arc center snap (concentric dot marker)</strong>: Locks to the geometric center of curved walls or boundary arcs.</li>
+      <li><strong>Ortho lock (<kbd>F8</kbd>)</strong>: Restricts drawing to horizontal and vertical angles through the active start point. Toggle from the status bar or <strong>View &gt; Ortho lock</strong>.</li>
+      <li><strong>Fine movement (<kbd>Shift</kbd>)</strong>: Hold <kbd>Shift</kbd> while dragging or rotating to disable snapping temporarily for fine placement.</li>
+    </ul>
 
-  <h2>Architectural objects</h2>
-  <p>The Library tab offers <strong>Wall</strong>, <strong>Doorway</strong>,
-  <strong>Door</strong> and <strong>Window</strong>. Doors and windows belong to an
-  existing wall: hover over that wall to preview the opening, then click to place it.
-  Its preview badge shows width, height and the distance along the wall from
-  its start to the opening's start jamb. Curved hosts show arc width.
-  With Snap enabled, initial placement also snaps that start-jamb distance to
-  practical increments for the current zoom and units. Hold <kbd>Shift</kbd>
-  for a fine position, or turn Snap off. The preview and click or library drop
-  use the same wall distance; the full opening must still fit without
-  overlapping another opening. This works along angled and curved walls,
-  independently of the canvas's XY grid.
-  The door and window library entries are hosted opening variants: drag onto a
-  wall, or double-click an entry and then click the wall. The quick insertion
-  buttons and catalog entries use the same placement controls. Choose the opening's
-  <strong>Style</strong>, width, height and sill before clicking its host wall.
-  Window starts with the Fixed 1200 preset; Door starts with the Hinged 910 Left
-  preset. Switching Style loads that preset's dimensions. Furniture and
-  equipment are freely placed, adjustable symbols. Choose an item to see a
-  translucent preview at the pointer, then click to place it, or drag an item
-  from the Library onto the plan. Furniture with a physical footprint shows a
-  width/depth badge in the current units before placement. Escape or right-click
-  cancels a new placement.
-  New furniture follows its saved physical position and orientation when a
-  horizontal plan is shifted, rotated or reflected. Changing the floor, layer
-  or plan cancels a pending placement. Older saved symbols retain their original
-  placement convention.</p>
-  <p>Select a hosted door, window or doorway in a horizontal plan to resize its
-  width using either jamb handle. The opposite jamb stays fixed, and its height
-  and sill stay unchanged. The handles follow shifted, rotated and reflected
-  plan views. Both jambs must be inside the crop and the entire opening must
-  survive the depth limit; use quick properties for a partially clipped opening.
-  With Snap enabled, widths settle on practical imperial or metric increments
-  for the current zoom. Hold <strong>Shift</strong> for a fine adjustment, or
-  turn Snap off for a free width. The preview regenerates the opening and wall
-  cut together, including in Site Plan. Escape, navigation
-  or changing the displayed source cancels that drag. A valid completed edit
-  undoes in one step. Returning exactly to the original width adds no edit.</p>
-  <p>To move a door, window or doorway, select it and drag inside its selection
-  boundary, away from the jamb handles. It slides along the same wall, including
-  a curved wall, while keeping its width, height and sill. The live
-  <strong>Along wall</strong> value measures from the wall's start to the opening's
-  start jamb. Snap uses the current practical length increment; hold
-  <strong>Shift</strong> for a fine position. The opening stops at wall ends.
-  Overlapping openings or an invalid frame fit refuse the proposal; move back
-  to a valid position before releasing. Escape or navigation cancels the drag.
-  The wall cut and attached copies follow the preview, and one Undo restores
-  the completed movement. Returning to the original station adds no edit.</p>
-  <p>Use building commands to author
-  floors, ceilings, foundations, beams, columns, roofs, stairs, railings, assemblies,
-  and levels. The same semantic objects drive plan, elevation, section, schedule, sheet,
-  and native 3D views. Double-click an object for its dimensions and
-  properties; invalid edits are rejected before the document changes.</p>
-  <p>In 3D, right-drag orbits, middle-drag or <strong>Space + left-drag</strong>
-  pans, and the wheel zooms. <strong>Ctrl-click</strong> toggles an object in the
-  selection. <strong>Ctrl-drag</strong> adds fully enclosed objects when dragged
-  left to right, or crossing objects when dragged right to left. Selected plan-only
-  items remain in the group. Double-clicking or right-clicking a selected group
-  member keeps that group; select one object to use its move and transform controls.
-  <strong>Alt-click</strong> cycles distinct visible overlapping objects and
-  selects one target. Empty Alt-click keeps the selection, and Alt-drag pans.
-  Alt input cancels an armed Move before navigating or choosing another object.
-  Escape cancels a pending selection rectangle or armed Move.</p>
-  <p>Vertical touchpad scrolling also zooms at the pointer. Ordinary wheel steps
-  keep their normal response. In 3D, tiny scroll movements accumulate smoothly
-  within the same view; switching focus or navigating ends that scroll.
-  Horizontal-only scrolling does not zoom.</p>
-  <p>Use <strong>Design phases and alternatives</strong> for existing, demolished, and
-  proposed work. Use <strong>Sheets</strong> and <strong>Schedules</strong> to arrange
-  coordinated output with independent viewport scales.</p>
-  <p>Room schedules calculate net floor area from the saved footprint and subtract
-  its holes. A room without a measured height has no height or volume value in
-  the schedule. Calculation details identify the source geometry and measurements;
-  invalid geometry is reported rather than replaced by an older claimed area.</p>
-  <p>For a saved plan, elevation or section, open <strong>Architectural view
-  settings &gt; Drawing appearance…</strong> to change the whole view or one
-  object's colors, fill, line weight or visibility. Exact canvas edit previews
-  retain that view's settings, including restored walls entering its crop and
-  their hosted doors/windows. Hidden layers, phases and excluded sources stay
-  hidden. The numeric constraint dialog uses separate before/after comparison
-  colors; Cancel leaves the drawing unchanged.</p>
+    <h3>Essential Keyboard Shortcuts</h3>
+    <table>
+      <tr><th>Shortcut</th><th>Action</th></tr>
+      <tr><td><kbd>V</kbd> / <kbd>W</kbd> / <kbd>G</kbd> / <kbd>A</kbd> / <kbd>L</kbd></td><td>Switch between Select, Wall, Rectangle, Area, and Measured lines tools.</td></tr>
+      <tr><td><kbd>F8</kbd></td><td>Toggle Ortho lock.</td></tr>
+      <tr><td><kbd>R</kbd></td><td>Rotate selected objects by 90°.</td></tr>
+      <tr><td><kbd>[</kbd> / <kbd>]</kbd> / <kbd>\</kbd></td><td>Adjust or clear curve bow on the active drawing segment.</td></tr>
+      <tr><td><kbd>Backspace</kbd></td><td>Step back one vertex while drawing.</td></tr>
+      <tr><td><kbd>Arrow</kbd> / <kbd>Shift</kbd>+<kbd>Arrow</kbd></td><td>Nudge selected objects in small or coarse increments.</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Undo or Redo.</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>Duplicate selected objects.</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>T</kbd></td><td>Open Transform dialog.</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>0</kbd></td><td>Fit drawing in active views.</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td><td>Open Command search.</td></tr>
+      <tr><td><kbd>F</kbd> and <kbd>1</kbd>–<kbd>6</kbd> (in 3D view)</td><td>Fit 3D model (<kbd>F</kbd>) or switch camera to Iso, Top, Front, Right, Back, or Left.</td></tr>
+    </table>
+    <p>Customize application shortcuts and switch between <strong>Vertex defaults</strong> and the <strong>Apex v7 compatible subset</strong> (<kbd>F2</kbd> Save, <kbd>F3</kbd> Open, <kbd>F4</kbd> Define area) in <strong>Help &gt; Keyboard shortcuts…</strong>.</p>
+  </section>
 
-  <p>To move a column, independent roof, stair or railing in a plan, select it
-  and drag inside its selection boundary. The exact proposed geometry follows
-  the pointer. Escape cancels; accepting a valid move creates one undoable edit.
-  Shifted and rotated saved plans preserve their model coordinates. Hosted
-  railing geometry follows its supported stair; a proposal that breaks a required
-  landing or support is refused.</p>
-  <p>Select a column, roof, stair, independent railing, beam with a visible plan
-  axis, or placed assembly to use its rotation handle. The handle stays attached
-  to the object's orientation after release. Rotation snaps to 45-degree steps;
-  hold <kbd>Shift</kbd> for a fine angle and use the live degree readout. The same
-  action works in Measurement and horizontal Architectural plans, including
-  shifted, rotated and reflected saved views. Escape cancels; an accepted
-  rotation undoes in one step. Hosted stair railings rotate with their stair.</p>
-  <p>Change a physical object's width, depth, height or rise in its dimensions
-  editor. Plan rotation keeps those dimensions and level assignments intact;
-  it does not resize the object's 3D geometry.</p>
-  <p>For a supported physical object, drag a side handle to change its plan width
-  or depth while the opposite side stays fixed. Dimensions use practical
-  increments for the current zoom. Hold <kbd>Shift</kbd>
-  for a fine adjustment, or turn Snap off. Corner resizing keeps proportions
-  and snaps the object's longest dimension where a physical frame is available.
-  The preview uses the proposed
-  document geometry, including hosted openings, dependent objects and linked
-  dimensions. A saved plan's crop and depth still apply. Release accepts the
-  same proposal when it is ready; <kbd>Escape</kbd> cancels it. The edit preserves
-  height, rise and level placement. A resize that cannot be represented by the
-  object's physical dimensions leaves the original unchanged and explains the
-  conflict.</p>
-  <p>Select an independent shed, gable or hip roof to edit its footprint with
-  the round corner grips. Drag a corner to change width and depth together;
-  the opposite corner stays fixed. The roof keeps its pitch, overhang,
-  thickness and level placement. The live <strong>Plan area</strong> describes
-  its horizontal footprint, not its sloped surface area. The live W and D
-  values follow the proposed footprint along the roof's own axes. With Snap
-  on, both dimensions use practical increments for the current zoom; hold
-  <kbd>Shift</kbd> for fine placement. Corners outside the
-  view's crop or depth have no grip. A corner cannot pass through an opposite
-  edge; an invalid proposal leaves the roof unchanged. Escape cancels, and an
-  accepted resize is one Undo step. Edit a roof inside an assembly through
-  that assembly's dimensions.</p>
-  <p>To move a mixed group in a horizontal plan, Ctrl-click its walls, rooms,
-  furniture, labels, dimensions or reference images, then drag inside its
-  selection boundary. The app checks the whole group before accepting the move. Its
-  callouts and reference calibration stay attached; a conflict keeps every
-  item unchanged. Release accepts the displayed proposal as one Undo step.
-  Escape cancels, and returning exactly to the starting position adds no
-  move to history.</p>
-  <p>Straight, L-shaped and U-shaped stairs can change their plan run and width
-  separately. Each flight follows its own direction; connecting landings and
-  return gaps follow the edit. Stair rise, riser counts and floor connections
-  stay fixed. In the stair dimensions editor, each flight has optional
-  <strong>Going</strong> and <strong>Width</strong> entries. Leave an entry blank
-  to use <strong>Default going</strong> or <strong>Default width</strong>, or enter
-  an exact length or expression for that flight. The preview checks that the
-  flights still meet their landings and their railings remain supported.</p>
+  <section id="areas-gla">
+    <h2>4. Areas, ANSI Z765, and GLA</h2>
+    <p>Vertex computes area totals directly from exact geometric boundaries. Shared walls between adjacent closed areas automatically draw with exterior-only colored outlines and clean thin neutral interior separators on both screen and PDF output.</p>
+    <ul>
+      <li>Open the <strong>Details</strong> tab on the left panel to review gross areas, deductions, net areas, and Gross Living Area (GLA).</li>
+      <li>Select an area and click <strong>Edit facts</strong> (or open <strong>Appraisal setup</strong>) to declare ANSI Z765 level, finish, ceiling height, and grade facts.</li>
+      <li>Vertex follows a fail-closed appraisal rule: if required ANSI Z765 facts are missing or conflicting, Vertex displays a clear review status rather than guessing GLA.</li>
+      <li>Use <strong>Draw &gt; Areas and rooms &gt; Subtract from area…</strong> or <strong>Detect closed areas…</strong> to deduct stairwells, open-to-below voids, or interior cutouts explicitly.</li>
+      <li>Export complete appraisal schedules and HTML/PDF reports from <strong>Output &gt; Appraisal report…</strong>.</li>
+    </ul>
+  </section>
 
-  <h2>Dimensions in plans, elevations and sections</h2>
-  <p>In an Architectural view, right-click one wall, opening, room, slab, roof,
-  stair, railing, column, beam, join or placed assembly and choose
-  <strong>Add view dimension…</strong>. Choose <strong>Horizontal extent</strong>
-  or <strong>Vertical extent</strong>, then enter the offset above or to the
-  right of the object. Bare numbers use feet in Imperial and metres in Metric;
-  explicit units such as <code>6 in</code> or <code>15 cm</code> also work.
-  The measured value comes from the full object, and editing the offset only
-  moves its dimension line. Add dimension creates one undoable annotation in
-  the current saved view.</p>
-  <p>A plan's vertical extent measures depth on the plan; an elevation's or
-  section's vertical extent measures height in that view. Bound lines, witness
-  points and values follow model edits, including plan vertex edits and door or
-  window jamb-width previews. Cancelling a drag restores the committed value;
-  printing during a proposal uses the committed drawing.
-  Cropping or hiding part of an object does not change its complete measured
-  extent. A 2D room can be dimensioned in a horizontal plan without inventing a
-  height. Give it measured volume dimensions before using an elevation or
-  section dimension.</p>
-  <p>Use <strong>Saved plans, elevations and sections…</strong> to manage text,
-  detail lines and dimensions under <strong>View annotations</strong>. Choose
-  <strong>Detached</strong> under Measure object to use independent endpoints.
-  Save/reopen retains object bindings and printed sheets use the same values.</p>
+  <section id="design-3d">
+    <h2>5. 3D Modeling and Viewport Controls</h2>
+    <p>Switch to <strong>Design</strong> (<kbd>Ctrl</kbd>+<kbd>2</kbd>) to view the live Open CASCADE 3D solid model alongside the 2D plan. Changes in either view update the shared project immediately.</p>
 
-  <h2>References and assistance</h2>
-  <p>Import a PDF, PNG, JPEG, BMP, or TIFF reference from <strong>File &gt; Import &gt; Reference image</strong>, select the page when
-  needed, and calibrate it from a known distance. Transform and visibility changes keep
-  the original source bytes. <strong>Assistance</strong> can suggest tracing,
-  dimensions, labels, or commands; suggestions are marked unverified and require an
-  explicit acceptance before they enter project history.</p>
-  <p><strong>Parse a command</strong> accepts <code>draw rectangle 12 x 10</code>
-  and <code>label Entry at 8' 6&quot;, 12'</code>, along with the workspace commands
-  <code>set workspace measurement</code> and <code>set workspace architectural</code>.
-  Bare sizes and coordinates use feet in Imperial and metres in Metric.
-  Explicit suffixes override that default, so <code>draw rectangle 4 m x 3 m</code>
-  keeps the same physical size in either unit system. Label coordinates also
-  accept negative values and fractions. Review each suggestion before accepting;
-  parsing a command does not change the drawing.</p>
-  <p>In Site Plan, suggestions retain the reference's building, floor and layer.
-  The preview and accepted outline use the building's current placement and
-  rotation. If you change the drawing context while reviewing suggestions,
-  request them again before accepting.</p>
+    <h3>3D Navigation and View Bar</h3>
+    <ul>
+      <li><strong>Orbit</strong>: Right-drag on the 3D viewport.</li>
+      <li><strong>Pan</strong>: Middle-drag, <kbd>Space</kbd>+left-drag, or <kbd>Alt</kbd>+left-drag.</li>
+      <li><strong>Zoom</strong>: Mouse wheel or two-finger pinch.</li>
+      <li><strong>3D View Bar</strong>: Click <strong>Iso</strong>, <strong>Top</strong>, <strong>Front</strong>, or <strong>Right</strong> for standard views; toggle <strong>Persp</strong> (perspective vs. orthographic), <strong>Wireframe</strong> (edge view), or <strong>Hide roofs</strong> (inspect interior rooms without altering the model); click <strong>Fit</strong> to frame the model.</li>
+      <li><strong>3D Context Menu</strong>: Right-click any object or multi-selection in 3D for <strong>Properties</strong>, <strong>Transform…</strong>, <strong>Move object</strong>, <strong>Cut</strong>, <strong>Copy</strong>, <strong>Paste</strong>, <strong>Duplicate</strong>, <strong>Delete</strong>, <strong>Deselect</strong>, and <strong>Fit 3D view</strong>.</li>
+    </ul>
 
-  <h2>Device measurements</h2>
-  <p>Select one wall, door, window, slab or room, then choose
-  <strong>Import DISTO reading</strong> from <strong>File &gt; Advanced</strong>. On the <strong>Keyboard</strong>
-  tab, enter the device name and choose the dimension to change, the device's
-  output units and its decimal separator. Put the cursor in the reading field
-  and send one reading from a keyboard-capable device paired in Windows.
-  You can also type a reading. Press Enter or choose <strong>Apply</strong>.</p>
-  <p>The reading must be one positive decimal number, optionally followed by
-  the selected unit. For example, use <strong>12.5</strong> with decimal feet,
-  or <strong>3810 mm</strong> with millimetres. Feet and inches are separate
-  decimal choices; mixed feet-and-inches text is not a device reading.
-  The unit must match the device's output. Vertex does not discover the
-  device's unit setting.</p>
-  <p>The dimension and its reading are one Undo. A previous reading is retained
-  unless you choose <strong>Replace existing measurement</strong>. Geometry that
-  conflicts with locked dimensions or makes a door or window too large for its
-  wall is rejected without changing the drawing. Use the <strong>Adapter file</strong>
-  tab for an existing structured measurement file. Keyboard capture and adapter
-  files do not establish compatibility with every DISTO model.</p>
+    <h3>Building Objects, Stairs, Roofs, and Levels</h3>
+    <ul>
+      <li>Create <strong>Columns</strong> (rectangular or circular), <strong>Beams</strong>, <strong>Stairs</strong>, <strong>Railings</strong>, and <strong>Roofs</strong> (sloped panel, gable, hip, and roof skylights) from <strong>Draw</strong>.</li>
+      <li><strong>L-shape and U-shape stairs</strong>: Open <strong>Draw &gt; Stair…</strong> and click <strong>Straight</strong>, <strong>L-left 90°</strong>, <strong>L-right 90°</strong>, <strong>U-left 180°</strong>, or <strong>U-right 180°</strong> to build multi-flight layouts with connecting landings in one click.</li>
+      <li>Use <strong>Project &gt; Levels…</strong> to define floor elevations and floor-to-floor links using project units (for example <code>9' 6"</code> or <code>3.0 m</code>).</li>
+      <li>Use <strong>Project &gt; Reference grids…</strong> to add structural gridlines with length units and degree angles (for example <code>15°</code>).</li>
+      <li>Use <strong>View &gt; Saved views…</strong> to create coordinated plans, elevations, and sections with adjustable cut depth, detail level, hatching, and crop bounds.</li>
+    </ul>
+  </section>
 
-  <h2>CAD interchange</h2>
-  <p>Open <strong>File &gt; Advanced &gt; Imported sources</strong> to find original DXF, IFC
-  or Pinc files retained in this project. Search by filename or format, select
-  a file and browse its import notes. Use <strong>Export original</strong> to
-  save the file as it was imported, before subsequent edits. To export your
-  current drawing instead, use its normal DXF or IFC export command.</p>
-  <p>Original-file export verifies the retained bytes and stages the destination
-  before saving. Cancel leaves the destination unchanged and adds no drawing
-  history. Choose the original file extension and a destination separate from
-  the native project and its recovery copy. If another application changes the
-  destination while the save is being prepared, the export refuses it.</p>
-  <p>Choose <strong>File &gt; Import &gt; DXF drawing…</strong>. Before importing, review each
-  CAD layer and choose its destination building, floor and layer. By default,
-  source names are preserved on the active floor: matching layers are reused
-  and missing layers are created. You can route individual source layers to
-  existing layers on other floors. Coordinates and elevations stay as drawn;
-  floor assignment does not reposition the imported geometry.</p>
-  <p>Imported text uses its chosen layer too. Hosted doors and windows must use
-  the same floor as their wall, although they can use different layers. Cancel
-  changes nothing; the complete import, including new layers, is one Undo.
-  Original DXF bytes, source-layer mapping and import diagnostics remain in the
-  project. Supported native wall/opening blocks remain editable; ordinary
-  symbol linework imports as geometry. Unsupported records are reported and
-  retained in the source asset. The adjacent fidelity report records the
-  mapping and limitations when it can be written.</p>
+  <section id="appearance-library">
+    <h2>6. Styling, Symbols, and Properties</h2>
+    <ul>
+      <li><strong>Quick Properties</strong>: Double-click an object or open <strong>Properties</strong> to inspect dimensions, colors, and placement. Click <strong>Pick…</strong> next to any color field to open a color picker with live swatch preview.</li>
+      <li><strong>Bulk appearance editing</strong>: Select multiple areas, walls, objects, or text labels, then choose <strong>Edit &gt; Bulk appearance…</strong> (or right-click) to apply outline color, line width, line style, fill color, opacity, or text style across the entire selection in one Undo step.</li>
+      <li><strong>Architectural symbol library</strong>: Browse or search 382 orthographic SVG symbols in <strong>Library</strong> across 26 categories, including residential fixtures, furniture, doors, windows, ADA accessibility (turning circles, ramps, grab bars, elevators, accessible parking), and light-commercial life-safety symbols (fire extinguishers, exit signs, pull stations, sprinklers, AED cabinets, workstations, retail gondolas).</li>
+      <li>Drag symbols onto the plan; drag single furniture items near a wall to align automatically to the wall face (hold <kbd>Shift</kbd> to skip wall alignment).</li>
+    </ul>
+  </section>
 
-  <p>Planar CAD circles remain true curves, including circles in uniformly
-  scaled, rotated or reflected blocks. Select an imported boundary and run
-  <strong>Upgrade boundary editing</strong> from Commands before editing its
-  vertices or curved edge lengths. Export keeps curved geometry and uses each
-  label or component's assigned layer. Nonuniform circle scaling needs an
-  ellipse and is reported rather than drawn inaccurately.</p>
+  <section id="imports">
+    <h2>7. Importing DXF, IFC, PDF, Images, and Pinc</h2>
+    <p>Every external file import decodes untrusted input inside an isolated Windows AppContainer worker process (<code>vertex-import-worker.exe</code>) before presenting validated geometry to Vertex.</p>
+    <ul>
+      <li><strong>DXF import and export</strong>: Supports lines, polylines, arcs, circles, blocks, layers, text, multi-line <code>MTEXT</code> (normalized cleanly to text annotations), and planar <code>SPLINE</code> curves (adaptively flattened to polylines). 3D non-planar splines are reported explicitly in diagnostics.</li>
+      <li><strong>IFC import and export</strong>: Supports both <strong>IFC2x3</strong> and <strong>IFC4</strong> schemas, including walls, doors, windows, slabs, roofs, spaces, columns (<code>IFCCOLUMN</code>), beams (<code>IFCBEAM</code>), rotated horizontal placements, and full UTF-8 STEP string encoding/decoding.</li>
+      <li><strong>PDF and raster references</strong>: Import floor-plan PDFs or images as traceable underlays. Click <strong>Calibrate known distance…</strong> in Reference image Properties to scale an underlay accurately from two known points, and adjust opacity, rotation, or visibility.</li>
+      <li><strong>OCR assistance</strong>: Extract text and dimensions from raster underlays through the local Tesseract worker, then review and accept suggestions individually.</li>
+      <li><strong>PincSketch (<code>.pinc</code>) import</strong>: Imports multi-page PincSketch files into editable Vertex floors, areas, and symbols.</li>
+    </ul>
+  </section>
 
-  <h2>Named revisions</h2>
-  <p>Open <strong>Named revisions</strong> from Project or Command search to name
-  a stable project state. Choose <strong>From</strong> and <strong>To</strong>,
-  including <strong>Current head</strong>, then compare. Select a floor to see
-  its before and after drawings. Panning or zooming either pane keeps the views
-  aligned. <strong>Overlay</strong> identifies additions, removals and changes
-  using the displayed legend; side-by-side preserves each state's appearance.
-  The text report includes changes across the selected project states.</p>
-  <p>A floor absent from one state produces an empty pane with an explanation.
-  Comparison uses retained geometry and reference images; unavailable content
-  is reported. Viewing history leaves current edits and unfinished outlines
-  intact. <strong>Restore as new project</strong> writes a separate project,
-  preserving the open drawing and its later work.</p>
+  <section id="output-sheets">
+    <h2>8. Sheets, Schedules, and PDF Output</h2>
+    <ul>
+      <li><strong>Sketch PDF</strong>: Use <strong>File &gt; Export &gt; Export sketch PDF…</strong> for a single-click Letter or A4 drawing with title block, area breakdown, GLA summary, and standard architectural scale.</li>
+      <li><strong>Multi-sheet layouts</strong>: Use <strong>Output &gt; Sheet layout manager…</strong> to place plan, elevation, and section viewports at exact drawing scales on paper sheets, then export to PDF or print at actual size.</li>
+      <li><strong>Schedules</strong>: Open <strong>Output &gt; Schedules…</strong> to inspect and export live door, window, room, wall, and building-object quantity schedules.</li>
+    </ul>
+  </section>
 
-  <h2>Output</h2>
-  <p>For output at a chosen physical scale, select the output page in
-  <strong>Output &gt; Drawing sheets</strong>, then use <strong>Sheet layout manager…</strong>
-  to set each viewport's scale and placement. Use
-  <strong>Export selected sheet PDF</strong>, <strong>Print selected sheet (draft)</strong>,
-  or <strong>Export draft SVG</strong>. Print the sheet at actual size, without
-  fitting it to the printer page, to retain the selected scale. Use
-  <strong>Export drawing set PDF</strong> for multiple sheets. Draft sheet output
-  carries a visible draft marker and a neighboring fingerprint file that records
-  the influencing project and renderer inputs.</p>
-  <p><strong>File &gt; Export &gt; Export sketch PDF</strong> places the visible
-  drawing on a Letter page, or A4 for Metric, with a title block, area totals
-  and a standard scale chosen to fit. Print at actual size to retain that scale.
-  Use drawing sheets when you need to choose the viewport layout and scale.</p>
+  <section id="install-sandbox">
+    <h2>9. Protected Installation and Sandbox Imports</h2>
+    <div class="note">
+      <strong>Important for PDF, Image, DXF, IFC, OCR, and Pinc imports:</strong>
+      Windows AppContainer isolation requires <code>vertex-import-worker.exe</code> and supporting runtime folders to live in a read-only local directory with explicit <code>Vertex.ImportWorker</code> read/execute permissions. Running directly from an ordinary writable ZIP extraction folder disables external file imports by design.
+    </div>
+    <ol>
+      <li>Extract the Vertex runtime ZIP into a temporary folder.</li>
+      <li>Double-click <strong><code>Install-Vertex.cmd</code></strong> (no administrator rights required). The installer verifies every file checksum, installs Vertex into <code>%LOCALAPPDATA%\Vertex</code>, and applies read-only AppContainer permissions to <code>bin</code>, <code>plugins</code>, and <code>assets\assistance</code>.</li>
+      <li>Launch <code>%LOCALAPPDATA%\Vertex\bin\vertex.exe</code>.</li>
+      <li>To repair an existing installation, run <code>Install-Vertex.cmd</code> again. To verify file integrity at any time, run <code>Verify-Package.cmd</code>.</li>
+    </ol>
+  </section>
 
-  <h2>Command search and shortcuts</h2>
-  <p>Press <kbd>Ctrl</kbd>+<kbd>K</kbd> and type a command name. The list includes drawing,
-  architectural, output, reference, recovery, and workspace actions. Open
-  <strong>Help &gt; Keyboard shortcuts</strong> to edit bindings or choose
-  the Apex-compatible subset. Conflicts and reserved text-editing keys are rejected.</p>
-
-  <div class="note"><strong>Project ownership:</strong> the first editor to open a saved
-  project owns its file identity. A second process is placed in a read-only path, and
-  external file changes are reported before replacement.</div>
+  <section id="troubleshooting">
+    <h2>10. Recovery and Troubleshooting</h2>
+    <ul>
+      <li><strong>Autosave recovery</strong>: If Vertex closes unexpectedly, reopen Vertex and choose <strong>File &gt; Recover unsaved work…</strong> to restore the latest recovery snapshot.</li>
+      <li><strong>Import worker unavailable message</strong>: Run <code>Install-Vertex.cmd</code> from the extracted release folder and launch Vertex from <code>%LOCALAPPDATA%\Vertex\bin\vertex.exe</code>.</li>
+      <li><strong>Resetting shortcuts</strong>: Open <strong>Help &gt; Keyboard shortcuts…</strong>, pick <strong>Vertex defaults</strong>, and click <strong>Save</strong>.</li>
+      <li><strong>3D view does not show interior walls</strong>: Click <strong>Hide roofs</strong> on the 3D View Bar to hide roofs temporarily without editing the project.</li>
+    </ul>
+  </section>
 </body>
 </html>

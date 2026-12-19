@@ -5,6 +5,7 @@
 #include <QDialog>
 #include <QString>
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -48,5 +49,10 @@ private:
     class Impl;
     std::unique_ptr<Impl> m_impl;
 };
+
+// Direct read-only extraction of formatted placement fields for the properties
+// inspector, avoiding dialog widget construction on selection refreshes.
+[[nodiscard]] std::map<QString, QString> building_object_placement_display(
+    const Entity& entity, bool metricUnits);
 
 }  // namespace sketch::desktop

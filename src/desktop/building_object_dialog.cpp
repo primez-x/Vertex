@@ -1026,7 +1026,54 @@ private:
         });
     }
 
+    void apply_stair_preset(std::optional<StairTurn> turn) {
+        int total_risers = 0;
+        for (int row = 0; row < stair_flights->rowCount(); ++row) {
+            if (const auto* item = stair_flights->item(row, 0)) {
+                bool ok = false;
+                const int count = item->text().trimmed().toInt(&ok);
+                if (ok && count > 0) total_risers += count;
+            }
+        }
+        if (total_risers < 2) total_risers = 14;
+        {
+            const QSignalBlocker flights_blocker(stair_flights), landings_blocker(stair_landings);
+            stair_flights->setRowCount(0);
+            stair_landings->setRowCount(0);
+        }
+        if (!turn) {
+            add_stair_flight_row(make_stable_id(), total_risers);
+        } else {
+            const int first_risers = std::max(1, total_risers / 2);
+            const int second_risers = std::max(1, total_risers - first_risers);
+            const bool half_turn = (*turn == StairTurn::left_half || *turn == StairTurn::right_half);
+            add_stair_flight_row(make_stable_id(), first_risers);
+            add_stair_flight_row(make_stable_id(), second_risers);
+            add_stair_landing_row({make_stable_id(), 1.1, 0.15, *turn, half_turn ? 0.15 : 0.0});
+        }
+        stair_flights->selectRow(0);
+        invalidate_candidate();
+        refresh_stair_summary();
+    }
+
     void setup_stair_topology(QFormLayout* layout) {
+        auto* presets = new QWidget(form_page);
+        auto* preset_layout = new QHBoxLayout(presets);
+        preset_layout->setContentsMargins(0, 0, 0, 0);
+        const auto add_preset_button = [&](QString title, const char* name, std::optional<StairTurn> turn) {
+            auto* button = new QPushButton(title, presets);
+            button->setObjectName(QString::fromLatin1(name));
+            button->setAccessibleName(title);
+            button->setAutoDefault(false);
+            preset_layout->addWidget(button);
+            QObject::connect(button, &QPushButton::clicked, owner, [this, turn] { apply_stair_preset(turn); });
+        };
+        add_preset_button(QStringLiteral("Straight"), "buildingObjectStairPresetStraight", std::nullopt);
+        add_preset_button(QStringLiteral("L-left 90°"), "buildingObjectStairPresetLLeft", StairTurn::left_quarter);
+        add_preset_button(QStringLiteral("L-right 90°"), "buildingObjectStairPresetLRight", StairTurn::right_quarter);
+        add_preset_button(QStringLiteral("U-left 180°"), "buildingObjectStairPresetULeft", StairTurn::left_half);
+        add_preset_button(QStringLiteral("U-right 180°"), "buildingObjectStairPresetURight", StairTurn::right_half);
+        layout->addRow(QStringLiteral("Layout preset"), presets);
         stair_flights = new QTableWidget(0, 3, form_page);
         stair_flights->setObjectName(QStringLiteral("buildingObjectStairFlights"));
         stair_flights->setAccessibleName(QStringLiteral("Flights, from bottom to top"));
@@ -1085,7 +1132,7 @@ private:
         stair_landings->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
         stair_landings->setMinimumHeight(110);
         layout->addRow(QStringLiteral("Landings between flights"), stair_landings);
-        auto* help = new QLabel(QStringLiteral("Leave going or width blank to use the stair default below. Landing 1 joins flights 1 and 2. Return gap is used only for 180° turns; leave it at zero for other turns."), form_page);
+        auto* help = new QLabel(QStringLiteral("Leave going or width blank to use the stair default below. Landing 1 joins flights 1 and 2. Return gap applies only to 180° turns; leave return gap at zero for other turns."), form_page);
         help->setWordWrap(true);
         layout->addRow(help);
         stair_summary = new QLabel(form_page);
@@ -3170,5 +3217,70 @@ std::vector<Entity> BuildingObjectDialog::coordinatedCandidates() const {
 bool BuildingObjectDialog::submit() { return m_impl->submit(); }
 
 QString BuildingObjectDialog::lastError() const { return m_impl->last_error(); }
+
+std::map<QString, QString> building_object_placement_display(
+    const Entity& entity, bool metricUnits) {
+    std::map<QString, QString> result;
+    std::optional<BuildingObject> decoded;
+    try {
+        decoded = decode_building_entity(entity);
+    } catch (const std::exception&) {
+        return result;
+    }
+    std::map<std::string, json, std::less<>> receipts;
+    if (entity.properties.is_object()) {
+        if (const auto found = entity.properties.find("quantity_entries");
+            found != entity.properties.end() && found->is_object()) {
+            for (const auto& [pointer, entry] : found->items()) {
+                receipts.emplace(pointer, entry);
+            }
+        }
+    }
+    const auto format_coord = [&](const std::string& pointer, double metres) -> QString {
+        if (const auto found = receipts.find(pointer); found != receipts.end()) {
+            if (const auto parsed = receipt_for_value(found->second, metres); parsed) {
+                return display_receipt_expression(parsed->quantity, metricUnits);
+            }
+        }
+        return display_length(metres, metricUnits);
+    };
+    const auto add_base = [&](const std::string& prop, const Vec3& pt) {
+        result[QStringLiteral("BaseX")] = format_coord("/" + prop + "/0", pt.x);
+        result[QStringLiteral("BaseY")] = format_coord("/" + prop + "/1", pt.y);
+        result[QStringLiteral("BaseZ")] = format_coord("/" + prop + "/2", pt.z);
+    };
+    std::visit(
+        [&](const auto& value) {
+            using Object = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<Object, RectangularColumn>) {
+                add_base("base_center_m", value.base_center);
+                result[QStringLiteral("OrientationDegrees")] = display_angle(value.rotation_radians);
+            } else if constexpr (std::is_same_v<Object, CircularColumn>) {
+                add_base("base_center_m", value.base_center);
+            } else if constexpr (std::is_same_v<Object, Beam>) {
+                result[QStringLiteral("StartX")] = format_coord("/start_m/0", value.start.x);
+                result[QStringLiteral("StartY")] = format_coord("/start_m/1", value.start.y);
+                result[QStringLiteral("StartZ")] = format_coord("/start_m/2", value.start.z);
+                result[QStringLiteral("EndX")] = format_coord("/end_m/0", value.end.x);
+                result[QStringLiteral("EndY")] = format_coord("/end_m/1", value.end.y);
+                result[QStringLiteral("EndZ")] = format_coord("/end_m/2", value.end.z);
+            } else if constexpr (std::is_same_v<Object, StairFlight>) {
+                add_base("base_position_m", value.base_position);
+                result[QStringLiteral("OrientationDegrees")] = display_angle(value.orientation_radians);
+            } else if constexpr (std::is_same_v<Object, Railing>) {
+                if (!value.host && !value.landing_host) {
+                    add_base("base_position_m", value.base_position);
+                    result[QStringLiteral("OrientationDegrees")] = display_angle(value.orientation_radians);
+                }
+            } else if constexpr (std::is_same_v<Object, SlopedRoofPanel> ||
+                                 std::is_same_v<Object, GableRoof> ||
+                                 std::is_same_v<Object, HipRoof>) {
+                add_base("base_position_m", value.base_position);
+                result[QStringLiteral("OrientationDegrees")] = display_angle(value.orientation_radians);
+            }
+        },
+        *decoded);
+    return result;
+}
 
 }  // namespace sketch::desktop

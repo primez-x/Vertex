@@ -4,7 +4,10 @@ param(
     [string]$InstallRoot,
 
     [ValidateSet('Install', 'Repair', 'Uninstall')]
-    [string]$Action = 'Install'
+    [string]$Action = 'Install',
+
+    [ValidateSet('offline-bundle-manifest.json', 'runtime-manifest.json')]
+    [string]$ManifestName = 'offline-bundle-manifest.json'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -98,7 +101,7 @@ function Assert-RuntimeInstall([string]$RootPath, [string]$ManifestName, [string
     } catch {
         Fail 'installed runtime manifest could not be read'
     }
-    if ($manifest.manifest_kind -ne 'runtime' -or $manifest.audit_status -ne 'incomplete') {
+    if ($manifest.manifest_kind -ne 'runtime' -or $manifest.audit_status -notin @('incomplete', 'complete', 'pass')) {
         Fail 'installed runtime manifest is unsupported'
     }
     # A marker alone is not proof of ownership. Bind it to the verified source
@@ -142,12 +145,13 @@ function Get-OwnedModulePaths([string]$RootPath, $Manifest) {
     $parents = [Collections.Hashtable]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($entry in @($Manifest.files)) {
         $relative = ([string]$entry.path -replace '\\', '/')
-        # The broker loads modules from bin and the sibling Qt plugin tree.
-        if ($relative -notmatch '^(bin|plugins)/') { continue }
+        # The broker loads modules from bin, the sibling Qt plugin tree, and offline OCR data.
+        if ($relative -notmatch '^(bin|plugins|assets/assistance)/') { continue }
+        $stopParent = if ($Matches[1] -eq 'assets/assistance') { Join-Path $RootPath 'assets' } else { $RootPath }
         $path = Resolve-SafeChildPath $RootPath $relative 'owned module path'
         if (Test-Path -LiteralPath $path -PathType Leaf) { $paths[$path] = $false }
         $parent = Split-Path -Path $path -Parent
-        while (-not $parent.Equals($RootPath, [StringComparison]::OrdinalIgnoreCase)) {
+        while (-not $parent.Equals($stopParent, [StringComparison]::OrdinalIgnoreCase)) {
             $parents[$parent] = $true
             $parent = Split-Path -Path $parent -Parent
         }
@@ -293,7 +297,7 @@ function Set-ModuleAccessAcl([string]$Path, $Acl, [bool]$IsDirectory) {
 
 function Assert-PreservedModuleAcls([string]$RootPath, $Paths) {
     Initialize-ModuleSecurity
-    foreach ($module in @('bin', 'plugins')) {
+    foreach ($module in @('bin', 'plugins', 'assets/assistance')) {
         $moduleRoot = Resolve-SafeChildPath $RootPath $module 'preserved module root'
         if (-not (Test-Path -LiteralPath $moduleRoot)) { continue }
         foreach ($candidate in @(Get-ChildItem -LiteralPath $moduleRoot -Recurse -Force -ErrorAction Stop)) {
@@ -325,7 +329,7 @@ function Protect-OwnedModuleTree([string]$RootPath, $Manifest, [bool]$PreserveUn
     if ($PreserveUnowned) {
         Assert-PreservedModuleAcls $RootPath $paths
     } else {
-        foreach ($module in @('bin', 'plugins')) {
+        foreach ($module in @('bin', 'plugins', 'assets/assistance')) {
             $moduleRoot = Resolve-SafeChildPath $RootPath $module 'module root'
             if (-not (Test-Path -LiteralPath $moduleRoot)) { continue }
             foreach ($candidate in @(Get-ChildItem -LiteralPath $moduleRoot -Recurse -Force -ErrorAction Stop)) {
@@ -369,6 +373,10 @@ function Protect-OwnedModuleTree([string]$RootPath, $Manifest, [bool]$PreserveUn
         Set-ModuleAccessAcl $path $acl $paths[$path]
     }
     Protect-ModuleParentDeletion $RootPath
+    $assistanceRoot = Resolve-SafeChildPath $RootPath 'assets/assistance' 'assistance module root'
+    if (Test-Path -LiteralPath $assistanceRoot -PathType Container) {
+        Protect-ModuleParentDeletion (Split-Path -Path $assistanceRoot -Parent)
+    }
 }
 
 function Enable-OwnedModuleRemoval([string]$RootPath, $Manifest) {
@@ -447,20 +455,24 @@ try {
     if (-not (Test-Path -LiteralPath $sourceVerifier -PathType Leaf)) {
         Fail 'the bundle verifier is missing'
     }
-    & $sourceVerifier -Root $sourceRoot -ManifestName 'offline-bundle-manifest.json'
+    & $sourceVerifier -Root $sourceRoot -ManifestName $ManifestName
     if ($LASTEXITCODE -ne 0) {
         Fail 'bundle verification failed; no files were installed'
     }
 
-    $bundleManifestPath = Join-Path $sourceRoot 'offline-bundle-manifest.json'
-    $bundleManifest = Get-Content -LiteralPath $bundleManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    $runtimeManifestName = [string]$bundleManifest.installer.runtime_manifest
-    if ([string]::IsNullOrWhiteSpace($runtimeManifestName)) {
-        $runtimeManifestName = 'runtime-manifest.json'
+    if ($ManifestName -eq 'offline-bundle-manifest.json') {
+        $bundleManifestPath = Join-Path $sourceRoot 'offline-bundle-manifest.json'
+        $bundleManifest = Get-Content -LiteralPath $bundleManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $runtimeManifestName = [string]$bundleManifest.installer.runtime_manifest
+        if ([string]::IsNullOrWhiteSpace($runtimeManifestName)) {
+            $runtimeManifestName = 'runtime-manifest.json'
+        }
+    } else {
+        $runtimeManifestName = $ManifestName
     }
     $runtimeManifestPath = Resolve-SafeChildPath $sourceRoot $runtimeManifestName 'runtime manifest path'
     $runtimeManifest = Get-Content -LiteralPath $runtimeManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($runtimeManifest.manifest_kind -ne 'runtime' -or $runtimeManifest.audit_status -ne 'incomplete') {
+    if ($runtimeManifest.manifest_kind -ne 'runtime' -or $runtimeManifest.audit_status -notin @('incomplete', 'complete', 'pass')) {
         Fail 'runtime manifest is unsupported'
     }
 

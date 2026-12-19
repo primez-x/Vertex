@@ -175,8 +175,8 @@ PincWorkerProject importPincProjectBytes(std::span<const std::byte> source,
     if (report.status == WindowsImportWorkerStatus::cancelled || cancelled())
         throw std::runtime_error("Pinc import cancelled.");
     if (!report.controls_attested())
-        throw std::runtime_error("Isolated Pinc import is unavailable. Install or repair the bundled "
-            "vertex-import-worker in a read-only application directory with Windows sandbox support.");
+        throw std::runtime_error("Isolated Pinc import is unavailable. Install or repair Vertex by running "
+            "Install-Vertex.cmd (no administrator rights needed) to place Vertex in a protected local folder with Windows sandbox permissions.");
     auto result = validatePincWorkerReply(report.output);
     if (cancelled()) throw std::runtime_error("Pinc import cancelled.");
     result.isolation_controls_attested = true;

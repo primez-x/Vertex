@@ -1321,7 +1321,8 @@ inline ProjectImportCandidate import_project_in_worker(std::span<const std::byte
     if (!report.controls_attested()) {
         if (project_import_detail::observed_worker_project_failure(report))
             throw std::runtime_error(project_import_detail::observed_project_failure_message(report));
-        throw std::runtime_error("Isolated project import is unavailable. Install or repair the bundled vertex-import-worker in a read-only application directory; the Windows sandbox must be available.");
+        throw std::runtime_error("Isolated project import is unavailable. Install or repair Vertex by running "
+            "Install-Vertex.cmd (no administrator rights needed) to place Vertex in a protected local folder with Windows sandbox permissions.");
     }
     return decode_project_import_candidate(report, kind);
 }

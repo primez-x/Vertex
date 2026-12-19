@@ -88,22 +88,21 @@ Quantity exact_numeric_quantity(const Entity& source, double metres) {
         } catch (const std::exception&) {}
     }
     throw std::invalid_argument("Selection Properties unavailable for " + source.id +
-        ": an unchanged profile dimension has no exact supported measurement receipt.");
+        ": an unchanged profile dimension has no exact saved measurement entry.");
 }
 
-// Same-value intent bodies are required by the ordinary codec. Prefer a real
-// receipt; numeric fallback must parse back to the exact actual double.
+// Keep unchanged dimensions exact when a saved entry exists.
 Quantity invariant_quantity(const Entity& source, double metres,
                             std::initializer_list<const char*> pointers) {
     if (const auto entries = source.properties.find("quantity_entries"); entries != source.properties.end()) {
-        require(entries->is_object(), "Saved measurement receipts are invalid on " + source.id + ".");
+        require(entries->is_object(), "Saved measurement entries are invalid on " + source.id + ".");
         for (const auto* pointer : pointers) {
             const auto found = entries->find(pointer);
             if (found == entries->end()) continue;
-            require(found->is_object(), "A saved measurement receipt is invalid on " + source.id + ".");
+            require(found->is_object(), "A saved measurement entry is invalid on " + source.id + ".");
             if (found->contains("version") && found->at("version") != 1) continue;
             auto result = decode_constraint_quantity_receipt(*found);
-            require(result.metres == metres, "A saved measurement receipt is stale on " + source.id + ".");
+            require(result.metres == metres, "A saved measurement entry is outdated on " + source.id + ".");
             return result;
         }
     }

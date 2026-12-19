@@ -42,10 +42,14 @@
 #include <Bnd_Box.hxx>
 #include <Aspect_DisplayConnection.hxx>
 #include <Aspect_Handle.hxx>
+#include <Aspect_TypeOfLine.hxx>
+#include <Aspect_TypeOfTriedronPosition.hxx>
 #include <OpenGl_GraphicDriver.hxx>
 #include <OpenGl_Context.hxx>
 #include <OpenGl_View.hxx>
 #include <OpenGl_Window.hxx>
+#include <Prs3d_Drawer.hxx>
+#include <Prs3d_LineAspect.hxx>
 #include <PrsMgr_PresentationManager.hxx>
 #include <Quantity_Color.hxx>
 #include <Precision.hxx>
@@ -53,6 +57,8 @@
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS.hxx>
+#include <V3d_AmbientLight.hxx>
+#include <V3d_DirectionalLight.hxx>
 #include <V3d_View.hxx>
 #include <V3d_Viewer.hxx>
 #include <WNT_Window.hxx>
@@ -190,7 +196,28 @@ NativeInputPoint map_input_point(const QWidget& widget, const QPointF& logical_p
     return NativeInputPoint{native_x, top_left_y};
 }
 
-occ::handle<AIS_Shape> prepared_presentation(const PreparedNativeSolid& solid) {
+void apply_face_boundaries(const occ::handle<AIS_Shape>& presentation) {
+    if (presentation.IsNull()) return;
+    const auto drawer = presentation->Attributes();
+    const Quantity_Color edge_color(0.14, 0.16, 0.20, Quantity_TOC_RGB);
+    drawer->SetFaceBoundaryDraw(true);
+    if (drawer->HasOwnFaceBoundaryAspect() && !drawer->FaceBoundaryAspect().IsNull()) {
+        drawer->FaceBoundaryAspect()->SetColor(edge_color);
+        drawer->FaceBoundaryAspect()->SetTypeOfLine(Aspect_TOL_SOLID);
+        drawer->FaceBoundaryAspect()->SetWidth(1.1);
+    } else {
+        drawer->SetFaceBoundaryAspect(
+            new Prs3d_LineAspect(edge_color, Aspect_TOL_SOLID, 1.1));
+    }
+}
+
+bool is_roof_solid_entity(const DocumentSnapshot& snapshot, const std::string& id) {
+    const auto found = snapshot.entities().find(id);
+    return found != snapshot.entities().end() &&
+           (found->second.type == "roof" || found->second.type == "roof_join");
+}
+
+occ::handle<AIS_Shape> prepared_presentation(const PreparedNativeSolid& solid, bool wireframe = false) {
     occ::handle<AIS_Shape> result;
     if (solid.material_regions.empty()) {
         result = new AIS_Shape(solid.shape);
@@ -215,7 +242,8 @@ occ::handle<AIS_Shape> prepared_presentation(const PreparedNativeSolid& solid) {
         result = colored;
     }
     result->SetColor(solid.color);
-    result->SetDisplayMode(AIS_Shaded);
+    apply_face_boundaries(result);
+    result->SetDisplayMode(wireframe ? AIS_WireFrame : AIS_Shaded);
     return result;
 }
 
@@ -590,6 +618,8 @@ public:
         occ::handle<AIS_Shape> presentation;
         Quantity_Color color;
         std::vector<RoofOpeningPresentation> roof_openings;
+        bool source_visible{true};
+        bool is_roof{};
     };
 
     NativeModelView* owner{};
@@ -645,6 +675,10 @@ public:
     bool has_fit{};
     bool fit_requested{};
     bool initial_fit_pending{};
+    bool perspective_projection{};
+    bool wireframe_mode{};
+    bool hide_roofs{};
+    bool triedron_visible{};
 
     occ::handle<Aspect_DisplayConnection> display_connection;
     occ::handle<OpenGl_GraphicDriver> graphic_driver;
@@ -1026,6 +1060,7 @@ public:
                 *published_source, visible_ids, published_metric, input_scale());
             std::map<std::string, CachedSolid, std::less<>> replacement;
             for (auto& [id, solid] : prepared->solids) {
+                const bool is_roof = published_source && is_roof_solid_entity(*published_source, id);
                 const auto cached = solids.find(id);
                 const bool same_geometry = cached != solids.end() && cached->second.content == solid.content;
                 if (same_geometry && cached->second.appearance_content == solid.appearance_content) {
@@ -1034,25 +1069,28 @@ public:
                     // a shape already owned by an unchanged presentation.
                     auto retained = cached->second;
                     retained.color = solid.color;
+                    retained.source_visible = solid.visible;
+                    retained.is_roof = is_roof;
                     replacement.emplace(id, std::move(retained));
                     metrics.reused += 1 + cached->second.roof_openings.size();
                     continue;
                 }
-                auto presentation = prepared_presentation(solid);
+                auto presentation = prepared_presentation(solid, wireframe_mode);
                 std::vector<RoofOpeningPresentation> roof_openings;
                 for (const auto& region : solid.material_regions) {
                     if (!region.roof_opening) continue;
                     if (region.shape.IsNull() || region.roof_opening->roof_id.empty() ||
                         region.roof_opening->opening_id.empty())
-                        throw std::invalid_argument("native roof opening presentation lacks topology or provenance");
+                        throw std::invalid_argument("3D roof opening lacks geometry or owner information");
                     NativeRoofOpeningTarget target{QString::fromStdString(region.roof_opening->roof_id),
                                                    QString::fromStdString(region.roof_opening->opening_id)};
                     if (std::any_of(roof_openings.begin(),roof_openings.end(),[&](const auto& child) {
                             return child.target == target;
-                        })) throw std::invalid_argument("native roof opening presentation has duplicate provenance");
+                        })) throw std::invalid_argument("3D roof opening has duplicate owner references");
                     auto fill = occ::handle<AIS_Shape>(new AIS_Shape(region.shape));
                     fill->SetColor(region.color);
-                    fill->SetDisplayMode(AIS_Shaded);
+                    apply_face_boundaries(fill);
+                    fill->SetDisplayMode(wireframe_mode ? AIS_WireFrame : AIS_Shaded);
                     roof_openings.push_back({std::move(target),std::move(fill)});
                 }
                 metrics.created += 1 + roof_openings.size();
@@ -1061,7 +1099,8 @@ public:
                 auto geometry_shape = same_geometry ? cached->second.shape : std::move(solid.shape);
                 replacement.emplace(id, CachedSolid{std::move(solid.content), std::move(solid.appearance_content),
                                                    std::move(geometry_shape),
-                                                   presentation, solid.color, std::move(roof_openings)});
+                                                   presentation, solid.color, std::move(roof_openings),
+                                                   solid.visible, is_roof});
             }
             std::map<std::string, bool, std::less<>> previous_visibility;
             std::map<std::pair<std::string,std::size_t>,bool> previous_child_visibility;
@@ -1091,10 +1130,14 @@ public:
                     if (old != solids.end() && old->second.presentation == solid.presentation &&
                         old->second.color != solid.color) {
                         // Context updates refresh an existing presentation's
-                        // aspects, including restoration of its default color.
+                        // aspects, including restoration of default shading.
+                        // Re-apply face boundaries because AIS_Shape::SetColor
+                        // also tints the drawer's face-boundary aspect.
                         context->SetColor(solid.presentation, solid.color, false);
+                        apply_face_boundaries(solid.presentation);
+                        solid.presentation->SynchronizeAspects();
                     }
-                    const bool visible = prepared->solids.at(id).visible;
+                    const bool visible = solid.source_visible && !(hide_roofs && solid.is_roof);
                     if (visible != context->IsDisplayed(solid.presentation)) {
                         if (visible) context->Display(solid.presentation, false);
                         else context->Erase(solid.presentation, false);
@@ -1129,8 +1172,10 @@ public:
                 // A changed regional appearance replaces its AIS handle; keep
                 // the semantic selection attached to the new root presentation.
                 restore_selection_highlights(replacement);
-                const bool has_visible_solids = std::any_of(prepared->solids.begin(), prepared->solids.end(),
-                    [](const auto& entry) { return entry.second.visible; });
+                const bool has_visible_solids = std::any_of(replacement.begin(), replacement.end(),
+                    [this](const auto& entry) {
+                        return entry.second.source_visible && !(hide_roofs && entry.second.is_roof);
+                    });
                 if (has_visible_solids && fit_requested) {
                     fit_all();
                     if (!owner_guard) return;
@@ -1163,8 +1208,11 @@ public:
                     try {
                         const auto next = replacement.find(id);
                         if (next != replacement.end() && next->second.presentation == solid.presentation &&
-                            next->second.color != solid.color)
+                            next->second.color != solid.color) {
                             context->SetColor(solid.presentation, solid.color, false);
+                            apply_face_boundaries(solid.presentation);
+                            solid.presentation->SynchronizeAspects();
+                        }
                         if (previous_visibility.at(id)) context->Display(solid.presentation, false);
                         else context->Erase(solid.presentation, false);
                     } catch (...) {}
@@ -1241,6 +1289,15 @@ public:
         }
     }
 
+    void display_triedron() {
+        if (view.IsNull()) return;
+        const Quantity_Color label_color = background.lightnessF() < 0.5
+            ? Quantity_Color(0.74, 0.77, 0.82, Quantity_TOC_RGB)
+            : Quantity_Color(0.26, 0.29, 0.34, Quantity_TOC_RGB);
+        view->TriedronDisplay(Aspect_TOTP_LEFT_LOWER, label_color, 0.08, V3d_ZBUFFER);
+        triedron_visible = true;
+    }
+
     void initialize_native_view() {
         if (native_attempted || native_ready) {
             return;
@@ -1266,9 +1323,15 @@ public:
             }
             display_connection = occ::handle<Aspect_DisplayConnection>(new Aspect_DisplayConnection());
             graphic_driver = occ::handle<OpenGl_GraphicDriver>(
-                new OpenGl_GraphicDriver(display_connection, true));
+                new OpenGl_GraphicDriver(display_connection, false));
             if (graphic_driver.IsNull()) {
                 throw std::runtime_error("Open CASCADE OpenGL driver could not be created");
+            }
+            // Windows DWM composites swaps tear-free; blocking VSync on a child HWND
+            // stalls the UI thread (up to 250 ms per frame) when occluded or idle.
+            graphic_driver->ChangeOptions().swapInterval = 0;
+            if (!graphic_driver->InitContext()) {
+                throw std::runtime_error("Open CASCADE OpenGL context could not be initialized");
             }
             viewer = occ::handle<V3d_Viewer>(new V3d_Viewer(graphic_driver));
             context = occ::handle<AIS_InteractiveContext>(new AIS_InteractiveContext(viewer));
@@ -1285,13 +1348,27 @@ public:
             view->SetWindow(window);
             // Qt owns visibility. Mapping the external HWND here overrides
             // WA_DontShowOnScreen and can expose automated test windows.
-            viewer->SetDefaultLights();
+            viewer->AddLight(occ::handle<V3d_AmbientLight>(
+                new V3d_AmbientLight(Quantity_Color(0.38, 0.39, 0.42, Quantity_TOC_RGB))));
+            viewer->AddLight(occ::handle<V3d_DirectionalLight>(
+                new V3d_DirectionalLight(gp_Dir(-0.55, 0.42, -0.72),
+                                         Quantity_Color(0.95, 0.94, 0.90, Quantity_TOC_RGB), false)));
+            viewer->AddLight(occ::handle<V3d_DirectionalLight>(
+                new V3d_DirectionalLight(gp_Dir(0.65, -0.45, -0.35),
+                                         Quantity_Color(0.42, 0.46, 0.54, Quantity_TOC_RGB), false)));
+            viewer->AddLight(occ::handle<V3d_DirectionalLight>(
+                new V3d_DirectionalLight(gp_Dir(0.15, 0.70, 0.30),
+                                         Quantity_Color(0.24, 0.26, 0.30, Quantity_TOC_RGB), false)));
             viewer->SetLightOn();
             view->SetBackgroundColor(Quantity_Color(background.redF(), background.greenF(),
                                                     background.blueF(), Quantity_TOC_RGB));
             view->SetShadingModel(Graphic3d_TypeOfShadingModel_Phong);
+            if (perspective_projection) {
+                view->Camera()->SetProjectionType(Graphic3d_Camera::Projection_Perspective);
+            }
             navigation_changed();
             view->SetProj(V3d_XposYnegZpos, false);
+            display_triedron();
             view->MustBeResized();
             native_ready = true;
             native_error.clear();
@@ -1701,13 +1778,14 @@ public:
             } else {
                 for (const auto& target : selected_roof_openings) {
                     const auto child = roof_opening_presentation(target);
-                    if (child.IsNull() || child->Shape().IsNull()) return;
+                    if (child.IsNull() || child->Shape().IsNull() || !context->IsDisplayed(child)) return;
                     const auto box = child->BoundingBox().Transformed(child->Transformation());
                     if (box.IsVoid() || box.IsOpen()) return;
                     bounds.Add(box);
                     builder.Add(compound,child->Shape());
                 }
             }
+            if (bounds.IsVoid()) return;
             const auto low = bounds.CornerMin(), high = bounds.CornerMax();
             if (coordinated && (!std::isfinite(low.X()) || !std::isfinite(low.Y()) || !std::isfinite(low.Z()) ||
                 !std::isfinite(high.X()) || !std::isfinite(high.Y()) || !std::isfinite(high.Z()))) return;
@@ -1731,8 +1809,14 @@ public:
             group->Append(roof_transform_proxy);
         } else {
             for (const auto& id : transform_presentation_ids(*selected_entity_id)) {
-                group->Append(solids.at(id).presentation);
-                for (const auto& child : solids.at(id).roof_openings) group->Append(child.presentation);
+                const auto& solid = solids.at(id);
+                if (solid.presentation.IsNull() || !context->IsDisplayed(solid.presentation)) return;
+                group->Append(solid.presentation);
+                for (const auto& child : solid.roof_openings) {
+                    if (!child.presentation.IsNull() && context->IsDisplayed(child.presentation)) {
+                        group->Append(child.presentation);
+                    }
+                }
             }
         }
         manipulator->Attach(group, options);
@@ -2411,12 +2495,14 @@ public:
             QStringList found_ordinary;
             std::vector<NativeRoofOpeningTarget> found_targets;
             for (const auto& [id,solid] : prepared->solids) {
-                const auto presentation=prepared_presentation(solid);
-                next.emplace_back(presentation,solid.visible);
+                const auto presentation=prepared_presentation(solid, wireframe_mode);
+                const bool effective_visible = solid.visible &&
+                    !(hide_roofs && roof_candidate && is_roof_solid_entity(*roof_candidate, id));
+                next.emplace_back(presentation, effective_visible);
                 const auto ordinary_id=QString::fromStdString(id);
                 if (roof_candidate_selection.contains(ordinary_id)) {
-                    if (!solid.visible || presentation->Shape().IsNull())
-                        throw std::invalid_argument("candidate ordinary cohort lacks visible native geometry");
+                    if (!effective_visible || presentation->Shape().IsNull())
+                        throw std::invalid_argument("Selected 3D preview object lacks visible geometry");
                     found_ordinary.push_back(ordinary_id);
                     selected_presentations.push_back(presentation);
                 }
@@ -2427,19 +2513,20 @@ public:
                         QString::fromStdString(region.roof_opening->opening_id)};
                     auto fill = occ::handle<AIS_Shape>(new AIS_Shape(region.shape));
                     fill->SetColor(region.color);
-                    fill->SetDisplayMode(AIS_Shaded);
-                    next.emplace_back(fill,solid.visible);
-                    if (solid.visible) found_targets.push_back(target);
-                    if (solid.visible && std::find(roof_candidate_targets.begin(),roof_candidate_targets.end(),target) != roof_candidate_targets.end())
+                    apply_face_boundaries(fill);
+                    fill->SetDisplayMode(wireframe_mode ? AIS_WireFrame : AIS_Shaded);
+                    next.emplace_back(fill, effective_visible);
+                    if (effective_visible) found_targets.push_back(target);
+                    if (effective_visible && std::find(roof_candidate_targets.begin(),roof_candidate_targets.end(),target) != roof_candidate_targets.end())
                         selected_presentations.push_back(fill);
                 }
             }
             for (const auto& target : roof_candidate_targets)
                 if (std::find(found_targets.begin(),found_targets.end(),target) == found_targets.end())
-                    throw std::invalid_argument("candidate skylight cohort lacks visible native provenance");
+                    throw std::invalid_argument("Skylight preview lacks visible 3D geometry");
             for (const auto& id : roof_candidate_selection)
                 if (!found_ordinary.contains(id))
-                    throw std::invalid_argument("candidate ordinary cohort is incomplete");
+                    throw std::invalid_argument("Selected 3D preview group is incomplete");
             // Replace candidates in one frame without flashing the source.
             if (!restore_roof_preview(false)) { owner->cancelInteraction(); return; }
             for (const auto& [id,solid] : solids) {
@@ -2769,13 +2856,15 @@ public:
         const bool restore_manipulator = !manipulator.IsNull() && manipulator->IsAttached();
         const bool restore_proxy=roof_proxy_displayed && !roof_transform_proxy.IsNull();
         const bool restore_frame=!roof_pointer_frame.IsNull() && context->IsDisplayed(roof_pointer_frame);
+        const bool restore_triedron = triedron_visible;
         const int control_display_mode = restore_manipulator && manipulator->HasDisplayMode()
             ? manipulator->DisplayMode() : context->DisplayMode();
-        const auto restore_controls = [this, restore_manipulator, restore_proxy, restore_frame, control_display_mode] {
+        const auto restore_controls = [this, restore_manipulator, restore_proxy, restore_frame, restore_triedron, control_display_mode] {
             try {
                 // ToPixMap's cached main frame omits editing controls and uses
-                // a private depth range. Do not reuse it for the next hover.
+                // a private depth range. Do not reuse this frame for the next hover.
                 view->Invalidate();
+                if (restore_triedron && !triedron_visible) display_triedron();
                 if (restore_manipulator && !context.IsNull())
                     context->MainPrsMgr()->SetVisibility(manipulator, control_display_mode, true);
                 if (restore_proxy && !context.IsNull())
@@ -2792,6 +2881,10 @@ public:
         try {
             // Retain attachment and OCCT gesture start state. This phase is
             // inside the restoration boundary, including partial hide failures.
+            if (restore_triedron) {
+                view->TriedronErase();
+                triedron_visible = false;
+            }
             if (restore_manipulator && !context.IsNull()) {
                 context->MainPrsMgr()->SetVisibility(manipulator, control_display_mode, false);
                 context->MainPrsMgr()->ClearImmediateDraw();
@@ -2963,6 +3056,7 @@ void NativeModelView::setBackgroundColor(const QColor& color) {
     try {
         m_impl->view->SetBackgroundColor(Quantity_Color(color.redF(), color.greenF(), color.blueF(),
                                                         Quantity_TOC_RGB));
+        if (m_impl->triedron_visible) m_impl->display_triedron();
         m_impl->view->Redraw();
     } catch (const Standard_Failure&) {
         // The next successful redraw uses the stored color.
@@ -2983,6 +3077,106 @@ void NativeModelView::fitAll() {
         return;
     }
     m_impl->fit_all();
+}
+
+void NativeModelView::setCameraPreset(NativeCameraPreset preset) {
+    cancelInteraction();
+    if (!m_impl->native_ready || m_impl->view.IsNull()) return;
+    V3d_TypeOfOrientation orientation = V3d_TypeOfOrientation_Zup_AxoRight;
+    switch (preset) {
+        case NativeCameraPreset::iso: orientation = V3d_TypeOfOrientation_Zup_AxoRight; break;
+        case NativeCameraPreset::top: orientation = V3d_TypeOfOrientation_Zup_Top; break;
+        case NativeCameraPreset::front: orientation = V3d_TypeOfOrientation_Zup_Front; break;
+        case NativeCameraPreset::back: orientation = V3d_TypeOfOrientation_Zup_Back; break;
+        case NativeCameraPreset::left: orientation = V3d_TypeOfOrientation_Zup_Left; break;
+        case NativeCameraPreset::right: orientation = V3d_TypeOfOrientation_Zup_Right; break;
+    }
+    try {
+        m_impl->navigation_changed();
+        m_impl->view->SetProj(orientation, false);
+        m_impl->fit_all();
+    } catch (const Standard_Failure& error) {
+        m_impl->show_operation_error(QStringLiteral("3D camera preset failed: ") + exception_text(error));
+    }
+}
+
+void NativeModelView::setPerspectiveProjection(bool enabled) {
+    if (m_impl->perspective_projection == enabled) return;
+    cancelInteraction();
+    m_impl->perspective_projection = enabled;
+    if (!m_impl->native_ready || m_impl->view.IsNull()) return;
+    try {
+        m_impl->navigation_changed();
+        m_impl->view->Camera()->SetProjectionType(
+            enabled ? Graphic3d_Camera::Projection_Perspective
+                    : Graphic3d_Camera::Projection_Orthographic);
+        m_impl->view->ZFitAll(2.0);
+        m_impl->view->Redraw();
+    } catch (const Standard_Failure& error) {
+        m_impl->show_operation_error(QStringLiteral("3D projection change failed: ") + exception_text(error));
+    }
+}
+
+bool NativeModelView::perspectiveProjection() const noexcept {
+    return m_impl->perspective_projection;
+}
+
+void NativeModelView::setWireframeMode(bool enabled) {
+    if (m_impl->wireframe_mode == enabled) return;
+    m_impl->wireframe_mode = enabled;
+    if (!m_impl->native_ready || m_impl->context.IsNull()) return;
+    try {
+        const int mode = enabled ? AIS_WireFrame : AIS_Shaded;
+        for (const auto& [id, solid] : m_impl->solids) {
+            if (!solid.presentation.IsNull()) {
+                m_impl->context->SetDisplayMode(solid.presentation, mode, false);
+            }
+            for (const auto& child : solid.roof_openings) {
+                if (!child.presentation.IsNull()) {
+                    m_impl->context->SetDisplayMode(child.presentation, mode, false);
+                }
+            }
+        }
+        m_impl->redraw_interaction_scene();
+    } catch (const Standard_Failure& error) {
+        m_impl->show_operation_error(QStringLiteral("3D shading mode change failed: ") + exception_text(error));
+    }
+}
+
+bool NativeModelView::wireframeMode() const noexcept {
+    return m_impl->wireframe_mode;
+}
+
+void NativeModelView::setHideRoofs(bool hidden) {
+    if (m_impl->hide_roofs == hidden) return;
+    cancelInteraction();
+    m_impl->hide_roofs = hidden;
+    if (!m_impl->native_ready || m_impl->context.IsNull()) return;
+    try {
+        m_impl->detach_manipulator();
+        for (const auto& [id, solid] : m_impl->solids) {
+            const bool visible = solid.source_visible && !(hidden && solid.is_roof);
+            if (!solid.presentation.IsNull() && visible != m_impl->context->IsDisplayed(solid.presentation)) {
+                if (visible) m_impl->context->Display(solid.presentation, false);
+                else m_impl->context->Erase(solid.presentation, false);
+            }
+            for (const auto& child : solid.roof_openings) {
+                if (!child.presentation.IsNull() && visible != m_impl->context->IsDisplayed(child.presentation)) {
+                    if (visible) m_impl->context->Display(child.presentation, false);
+                    else m_impl->context->Erase(child.presentation, false);
+                }
+            }
+        }
+        m_impl->restore_selection_highlights();
+        m_impl->attach_manipulator();
+        m_impl->redraw_interaction_scene();
+    } catch (const Standard_Failure& error) {
+        m_impl->show_operation_error(QStringLiteral("3D roof visibility change failed: ") + exception_text(error));
+    }
+}
+
+bool NativeModelView::hideRoofs() const noexcept {
+    return m_impl->hide_roofs;
 }
 
 void NativeModelView::setSelectedEntity(const QString& entity_id) {
@@ -3023,7 +3217,7 @@ void NativeModelView::setSemanticSelections(const QStringList& entity_ids,
     }
     auto normalized_targets=normalized_roof_opening_targets(std::move(targets));
     if (primary_child && std::find(normalized_targets.begin(),normalized_targets.end(),*primary_child)==normalized_targets.end())
-        throw std::invalid_argument("The primary skylight must belong to the selected typed roster.");
+        throw std::invalid_argument("The primary skylight must belong to the selected skylights.");
     if (!primary_child && normalized.isEmpty() && !normalized_targets.empty())
         throw std::invalid_argument("A child-only selection requires an explicit primary skylight.");
     const bool changed=normalized!=m_impl->selected_entity_ids || m_impl->selected_roof_openings!=normalized_targets ||
@@ -3100,7 +3294,7 @@ bool NativeModelView::completeRoofOpeningTransformPreview(
     if ((!coordinated && !candidate.is_editable()) ||
         candidate.document_id() != m_impl->roof_transform_capture->source->document_id() ||
         remapped_targets.size() != m_impl->roof_transform_proposal->targets.size()) {
-        (void)rejectRoofOpeningTransformPreview(serial,QStringLiteral("The skylight candidate source or cohort is invalid."));
+        (void)rejectRoofOpeningTransformPreview(serial,QStringLiteral("The skylight preview selection is no longer valid."));
         return false;
     }
     if (coordinated) {
@@ -3558,6 +3752,44 @@ bool NativeModelView::event(QEvent* event) {
         m_impl->space_pan_armed=false;
         event->accept();
         return true;
+    }
+    if (event->type() == QEvent::KeyPress) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        const auto modifiers = key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+        if (modifiers == Qt::NoModifier && !QApplication::activeModalWidget()) {
+            switch (key->key()) {
+                case Qt::Key_F:
+                    fitAll();
+                    event->accept();
+                    return true;
+                case Qt::Key_1:
+                    setCameraPreset(NativeCameraPreset::iso);
+                    event->accept();
+                    return true;
+                case Qt::Key_2:
+                    setCameraPreset(NativeCameraPreset::top);
+                    event->accept();
+                    return true;
+                case Qt::Key_3:
+                    setCameraPreset(NativeCameraPreset::front);
+                    event->accept();
+                    return true;
+                case Qt::Key_4:
+                    setCameraPreset(NativeCameraPreset::right);
+                    event->accept();
+                    return true;
+                case Qt::Key_5:
+                    setCameraPreset(NativeCameraPreset::back);
+                    event->accept();
+                    return true;
+                case Qt::Key_6:
+                    setCameraPreset(NativeCameraPreset::left);
+                    event->accept();
+                    return true;
+                default:
+                    break;
+            }
+        }
     }
     return QWidget::event(event);
 }

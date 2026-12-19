@@ -983,6 +983,14 @@
     },
     {
       "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/15_structure_access/access-ramp.svg"
+    },
+    {
+      "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/15_structure_access/accessible-parking-stall.svg"
+    },
+    {
+      "category": "fixtures",
       "path": "assets/symbols/architectural_v2/symbols/15_structure_access/bollard.svg"
     },
     {
@@ -996,6 +1004,18 @@
     {
       "category": "fixtures",
       "path": "assets/symbols/architectural_v2/symbols/15_structure_access/column-steel-i.svg"
+    },
+    {
+      "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/15_structure_access/grab-bar-l-shaped.svg"
+    },
+    {
+      "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/15_structure_access/grab-bar-straight.svg"
+    },
+    {
+      "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/15_structure_access/passenger-elevator.svg"
     },
     {
       "category": "fixtures",
@@ -1016,6 +1036,10 @@
     {
       "category": "fixtures",
       "path": "assets/symbols/architectural_v2/symbols/15_structure_access/wall-tee.svg"
+    },
+    {
+      "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/15_structure_access/wheelchair-turning-circle.svg"
     },
     {
       "category": "fixtures",
@@ -1503,6 +1527,14 @@
     },
     {
       "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/26_commercial/aed-cabinet.svg"
+    },
+    {
+      "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/26_commercial/breakroom-vending.svg"
+    },
+    {
+      "category": "fixtures",
       "path": "assets/symbols/architectural_v2/symbols/26_commercial/cash-wrap.svg"
     },
     {
@@ -1519,11 +1551,27 @@
     },
     {
       "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/26_commercial/conference-table-8.svg"
+    },
+    {
+      "category": "fixtures",
       "path": "assets/symbols/architectural_v2/symbols/26_commercial/deep-fryer.svg"
     },
     {
       "category": "fixtures",
       "path": "assets/symbols/architectural_v2/symbols/26_commercial/dental-chair.svg"
+    },
+    {
+      "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/26_commercial/exit-sign.svg"
+    },
+    {
+      "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/26_commercial/fire-alarm-pull.svg"
+    },
+    {
+      "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/26_commercial/fire-extinguisher.svg"
     },
     {
       "category": "fixtures",
@@ -1535,7 +1583,23 @@
     },
     {
       "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/26_commercial/office-cubicle.svg"
+    },
+    {
+      "category": "fixtures",
       "path": "assets/symbols/architectural_v2/symbols/26_commercial/pizza-oven.svg"
+    },
+    {
+      "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/26_commercial/reception-desk.svg"
+    },
+    {
+      "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/26_commercial/retail-gondola.svg"
+    },
+    {
+      "category": "fixtures",
+      "path": "assets/symbols/architectural_v2/symbols/26_commercial/sprinkler-head.svg"
     },
     {
       "category": "fixtures",
@@ -2980,6 +3044,10 @@
     {
       "category": "docs",
       "path": "docs/verification/connected-wall-motion-2026-10-01.md"
+    },
+    {
+      "category": "docs",
+      "path": "docs/verification/continuous-transform-previews-2026-10-17.md"
     },
     {
       "category": "docs",
@@ -6047,6 +6115,14 @@
     },
     {
       "category": "source",
+      "path": "src/desktop/area_exterior_styling.cpp"
+    },
+    {
+      "category": "source",
+      "path": "src/desktop/area_exterior_styling.hpp"
+    },
+    {
+      "category": "source",
       "path": "src/desktop/assembly_authoring_dialog.cpp"
     },
     {
@@ -6096,6 +6172,14 @@
     {
       "category": "source",
       "path": "src/desktop/building_object_dialog.cpp"
+    },
+    {
+      "category": "source",
+      "path": "src/desktop/bulk_presentation_dialog.cpp"
+    },
+    {
+      "category": "source",
+      "path": "src/desktop/bulk_presentation_dialog.hpp"
     },
     {
       "category": "source",

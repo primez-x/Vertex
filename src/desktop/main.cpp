@@ -240,11 +240,11 @@ bool seed_smoke_document(sketch::desktop::MainWindow& window, bool architectural
         if (window.createRoomBoundary(room, name).isEmpty()) return false;
     }
     if (window.createBoundary(rectangle(8.0, -6.0, 16.0, 0.0),
-                              QStringLiteral("Garage")).isEmpty() ||
+                              QStringLiteral("garage")).isEmpty() ||
         window.createBoundary(rectangle(0.0, -2.0, 5.0, 0.0),
-                              QStringLiteral("Porch")).isEmpty() ||
+                              QStringLiteral("porch")).isEmpty() ||
         window.createBoundary(rectangle(5.0, 8.0, 8.0, 10.0),
-                              QStringLiteral("Patio")).isEmpty()) {
+                              QStringLiteral("patio")).isEmpty()) {
         return false;
     }
     const auto exterior_wall = window.createStraightWall(

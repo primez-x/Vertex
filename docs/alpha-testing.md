@@ -14,23 +14,28 @@ record of production or client work.
   project in File Explorer before opening it. Alpha builds can have
   bugs that damage or lose project data.
 
-## Install the alpha
+## Install and launch Vertex
 
-1. Create a new, empty folder you can write to, such as `Documents\Vertex-alpha`.
-   Do not use Program Files.
-2. Extract the **entire** zip into that folder. Do not run Vertex from inside the
-   zip viewer.
+1. Create a new, empty folder you can write to, such as `Documents\Vertex-package`.
+   Do not extract directly into `Program Files`.
+2. Extract the **entire** runtime ZIP into that folder. Do not run Vertex from inside the
+   ZIP viewer.
 3. Keep all files together. Do not move `vertex.exe` or other files out of the
    folder.
-4. Double-click `Start-Vertex.cmd` in the folder.
+4. For **full functionality (recommended)** — including sandboxed PDF, image, DXF, IFC,
+   OCR, and PincSketch imports — double-click `Install-Vertex.cmd`. No administrator rights
+   are needed. `Install-Vertex.cmd` verifies the files, installs Vertex to
+   `%LOCALAPPDATA%\Vertex`, and applies read-only Windows AppContainer sandbox permissions
+   to `bin`, `plugins`, and `assets\assistance`. Then launch `%LOCALAPPDATA%\Vertex\bin\vertex.exe`.
+5. For a quick portable test without sandboxed file imports, double-click `Start-Vertex.cmd`.
 
-`SOURCE-BUNDLE.zip` contains the matching application source, dependency source
-inputs, notices, and full setup bundle. Leave it compressed for normal testing;
-its source paths can require a short extraction location or a long-path-capable
-archive tool. `payload/help/user-guide.html` is the full offline user guide.
-Use `Verify-Package.cmd` to check the runtime files. Settings and recovery data
-use the normal Windows user profile; this package does not isolate those from
-other Vertex copies.
+The matching application source, dependency source inputs, third-party notices, and full
+offline setup bundle ship in the sibling `*-source.zip` archive. Leave that archive
+compressed for normal testing; extracting source paths may require a short path or a
+long-path-capable archive tool. `payload/help/user-guide.html` is the full offline user
+guide. Use `Verify-Package.cmd` to check runtime integrity. Settings and recovery data
+use the normal Windows user profile; this package does not isolate user settings from
+other Vertex installations.
 
 The executable is unsigned. The supplied `.zip.sha256` file records the archive
 checksum. This alpha has not been qualified on a clean Windows machine.
